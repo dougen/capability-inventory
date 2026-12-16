@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "能力清单",
+    "description": "查看 DSH 自动注入模型上下文的内容，并管理项目级 MCP server。"
+  }
+}

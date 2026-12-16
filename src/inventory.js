@@ -1,0 +1,487 @@
+import { existsSync, promises as fs } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { BUILTIN_TOOLS } from './builtin-tools.js'
+import { publicToolName } from './project-manager.js'
+import {
+  errorMessage,
+  isInside,
+  isRecord,
+  normalizeForCompare,
+  projectRootFor,
+  resolveDisplayedPath,
+  sha1,
+} from './util.js'
+
+const MCP_PREFIX = 'mcp__'
+// Runtime skills registered without a provider only expose the shared "runtime"
+// label. Keep a small owner map for skills whose plugin is otherwise unknowable
+// through the public registry API.
+const RUNTIME_SKILL_OWNERS = {
+  'browser-cdp': '@dougen/dsh-cdp',
+}
+const TOOL_PLUGIN_SOURCES = [
+  ['anysearch_', '@anysearch/anysearch-dsh'],
+  ['timeline_', '@deepseek-ai/dsh-timeline'],
+]
+
+function toolSource(name) {
+  if (BUILTIN_TOOLS.has(name)) return 'DSH'
+  return TOOL_PLUGIN_SOURCES.find(([prefix]) => name.startsWith(prefix))?.[1] ?? ''
+}
+
+function skillDirectorySource(filePath) {
+  const raw = String(filePath ?? '')
+  const normalized = raw.replace(/\\/g, '/').toLowerCase()
+  const index = normalized.lastIndexOf('/skills/')
+  if (index !== -1) return raw.slice(0, index + 7)
+  return raw.replace(/[\\/][^\\/]+$/, '')
+}
+const AGENT_FILE_NAMES = ['AGENTS.md', 'CLAUDE.md', 'AGENTS.local.md', 'CLAUDE.local.md']
+
+function baseName(p) {
+  return String(p || '').replace(/\\/g, '/').split('/').filter(Boolean).pop() || String(p || '')
+}
+
+function mcpServerFromTool(name) {
+  if (!name.startsWith(MCP_PREFIX)) return undefined
+  const rest = name.slice(MCP_PREFIX.length)
+  const at = rest.indexOf('__')
+  return at > 0 ? rest.slice(0, at) : undefined
+}
+
+function mcpToolNames(tools, server) {
+  return tools.filter(tool => tool.name.startsWith(`${MCP_PREFIX}${server}__`)).map(tool => tool.name).sort()
+}
+
+function mapManagedStatus(status) {
+  switch (status?.state) {
+    case 'connected': return 'connected'
+    case 'connecting': return 'connecting'
+    case 'disabled': return 'disabled'
+    case 'waiting-authorization': return 'pending-auth'
+    case 'disconnected': return 'disconnected'
+    case 'closed': return 'disconnected'
+    case 'failed':
+    case 'waiting-credentials':
+    default: return 'failed'
+  }
+}
+
+function managedServers(ctx) {
+  try {
+    const list = ctx.get('mcpManager')?.list?.()
+    return Array.isArray(list) ? list : []
+  } catch {
+    return []
+  }
+}
+
+function hostTools(ctx) {
+  try {
+    return [...(ctx.get('tools')?.getAll?.() ?? [])]
+  } catch {
+    return []
+  }
+}
+
+function agentTools(ctx, agent) {
+  if (!agent) return []
+  try {
+    return [...(ctx.get('tools')?.getAll?.(agent) ?? [])]
+  } catch {
+    return []
+  }
+}
+
+function classifyTools(tools, status = 'registered') {
+  const builtin = []
+  const plugin = []
+  for (const tool of tools) {
+    if (tool.name.startsWith(MCP_PREFIX)) continue
+    const item = {
+      name: tool.name,
+      status,
+      statusDetail: '',
+      sourceKind: BUILTIN_TOOLS.has(tool.name) ? 'builtin' : 'plugin',
+      source: toolSource(tool.name),
+    }
+    if (BUILTIN_TOOLS.has(tool.name)) builtin.push(item)
+    else plugin.push(item)
+  }
+  builtin.sort((a, b) => a.name.localeCompare(b.name))
+  plugin.sort((a, b) => a.name.localeCompare(b.name))
+  return { builtin, plugin }
+}
+
+function skillsFromSnapshot(snapshot, { modelSurfaceAvailable = true } = {}) {
+  return [...(snapshot?.skills ?? [])].map(skill => {
+    const modelInvocable = skill.invocation?.modelInvocable !== false
+    const project = String(skill.source ?? '').startsWith('project')
+    const provider = String(skill.provider ?? '')
+    let source = skill.path ? skillDirectorySource(skill.path) : ''
+    if (!source) {
+      source = provider && provider !== 'runtime'
+        ? provider
+        : RUNTIME_SKILL_OWNERS[skill.name] || (provider === 'runtime' ? 'DSH' : String(skill.source ?? ''))
+    }
+    let status = 'active'
+    if (!modelInvocable) status = 'user-only'
+    else if (!modelSurfaceAvailable) status = 'not-injected'
+    return {
+      name: skill.name,
+      status,
+      statusDetail: snapshot?.complete === false ? 'incomplete' : '',
+      sourceKind: project ? 'skill-project' : 'skill-global',
+      source,
+    }
+  }).sort((a, b) => a.name.localeCompare(b.name))
+}
+
+async function promptItems(ctx, context) {
+  try {
+    const assembly = await ctx.get('systemPrompt').assemble(context)
+    const items = []
+    for (const section of assembly?.sections ?? []) {
+      if (typeof section.text !== 'string' || !section.text.trim()) continue
+      items.push({
+        name: section.name,
+        status: 'active',
+        statusDetail: '',
+        sourceKind: 'system-prompt',
+        source: 'system prompt',
+      })
+    }
+    for (const dynamic of assembly?.contexts ?? []) {
+      if (typeof dynamic.text !== 'string' || !dynamic.text.trim()) continue
+      items.push({
+        name: dynamic.name,
+        status: 'active',
+        statusDetail: '',
+        sourceKind: 'runtime-context',
+        source: 'system prompt',
+      })
+    }
+    return items.sort((a, b) => `${a.sourceKind}:${a.name}`.localeCompare(`${b.sourceKind}:${b.name}`))
+  } catch (error) {
+    return []
+  }
+}
+
+function globalAgentsRoots() {
+  const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
+  const agentsHome = process.env.DSH_AGENTS_HOME || path.join(os.homedir(), '.agents')
+  return [path.join(dshHome, 'AGENTS.md'), path.join(agentsHome, 'AGENTS.md')]
+}
+
+async function globalAgentFiles() {
+  return globalAgentsRoots()
+    .filter(filePath => existsSync(filePath))
+    .map(filePath => ({
+      name: baseName(filePath),
+      status: 'present',
+      statusDetail: '',
+      sourceKind: 'agents-global',
+      source: filePath,
+    }))
+}
+
+function globalMcpItems(ctx, allTools) {
+  const items = []
+  const seen = new Set()
+  for (const server of managedServers(ctx)) {
+    seen.add(server.name)
+    items.push({
+      name: server.name,
+      status: mapManagedStatus(server.status),
+      statusDetail: '',
+      sourceKind: 'mcp-global',
+      source: 'global MCP',
+      tools: mcpToolNames(allTools, server.name).map(name => ({ name, status: 'visible' })),
+    })
+  }
+  for (const name of new Set(allTools.map(tool => mcpServerFromTool(tool.name)).filter(Boolean))) {
+    if (seen.has(name)) continue
+    items.push({
+      name,
+      status: 'connected',
+      statusDetail: 'inferred',
+      sourceKind: 'mcp-global',
+      source: 'global MCP',
+      tools: mcpToolNames(allTools, name).map(n => ({ name: n, status: 'visible' })),
+    })
+  }
+  return items.sort((a, b) => a.name.localeCompare(b.name))
+}
+
+export async function buildGlobalInventory(ctx) {
+  const tools = hostTools(ctx)
+  const grouped = classifyTools(tools)
+  // Use a neutral, non-project cwd. Live Agent scopes are included because some
+  // shipped presets mount the filesystem provider in the agent layer; its user
+  // roots are still global. Never include project-sourced skills in this view.
+  const skillCwd = path.join(os.tmpdir(), 'dsh-capability-inventory-no-project')
+  const snapshots = []
+  try {
+    snapshots.push(await ctx.get('skills').snapshot({ cwd: skillCwd }))
+  } catch {}
+  let complete = true
+  for (const agent of (() => {
+    try { return ctx.get('agents')?.list?.() ?? [] } catch { return [] }
+  })()) {
+    try {
+      const snapshot = await ctx.get('skills').snapshot({ cwd: skillCwd, scope: agent })
+      snapshots.push(snapshot)
+      if (snapshot?.complete === false) complete = false
+    } catch {}
+  }
+  const winners = new Map()
+  for (const snapshot of snapshots) {
+    if (snapshot?.complete === false) complete = false
+    for (const skill of snapshot?.skills ?? []) {
+      if (String(skill.source ?? '').startsWith('project')) continue
+      if (!winners.has(skill.name)) winners.set(skill.name, skill)
+    }
+  }
+  const globalSkills = skillsFromSnapshot({ skills: [...winners.values()], complete })
+  const groups = [
+    { id: 'tools-builtin', items: grouped.builtin },
+    { id: 'tools-plugin', items: grouped.plugin },
+    { id: 'skills', items: globalSkills },
+    { id: 'mcp', items: globalMcpItems(ctx, tools) },
+    { id: 'agents', items: await globalAgentFiles() },
+    { id: 'other-prompt', items: await promptItems(ctx, {}) },
+  ]
+  return {
+    kind: 'global',
+    generatedAt: new Date().toISOString(),
+    groups,
+  }
+}
+
+async function resolveSessionLog(ctx, sessionId) {
+  const live = (() => {
+    try { return ctx.get('sessions')?.get?.(sessionId) } catch { return undefined }
+  })()
+  if (live) {
+    return {
+      session: live.header,
+      events: await live.readEvents(),
+    }
+  }
+  return ctx.get('sessionQuery').readSession(sessionId)
+}
+
+function agentInstructionState(events) {
+  const injected = new Map()
+  const runtimeKinds = new Set()
+  for (const event of events ?? []) {
+    if (event?.type !== 'user/message') continue
+    const source = event.data?.source
+    if (!source || typeof source !== 'object') continue
+    if (source.kind === 'agent-instructions' && Array.isArray(source.changes)) {
+      for (const change of source.changes) {
+        if (!change || typeof change.path !== 'string') continue
+        const key = `${change.scope ?? ''}\0${change.path}`
+        if (change.action === 'remove') injected.delete(key)
+        else if (change.action === 'set' || change.action === 'replace') {
+          injected.set(key, { path: change.path, scope: change.scope ?? '', digest: change.digest })
+        }
+      }
+      continue
+    }
+    if (typeof source.kind === 'string' && source.kind !== 'user' && source.kind !== 'skill-invocation') {
+      runtimeKinds.add(source.kind)
+    }
+  }
+  return { injected, runtimeKinds }
+}
+
+async function fileMatchesDigest(filePath, digest) {
+  if (!digest) return true
+  try {
+    const content = await fs.readFile(filePath, 'utf8')
+    return sha1(content) === digest || sha1(content.trim()) === digest
+  } catch {
+    return false
+  }
+}
+
+async function agentsItems(events, cwd, root) {
+  const { injected } = agentInstructionState(events)
+  const items = []
+  const seen = new Set()
+  for (const record of injected.values()) {
+    const resolved = resolveDisplayedPath(record.path, root)
+    seen.add(normalizeForCompare(resolved))
+    const exists = existsSync(resolved)
+    const matches = exists ? await fileMatchesDigest(resolved, record.digest) : false
+    items.push({
+      name: baseName(record.path),
+      status: !exists ? 'removed-disk' : matches ? 'injected' : 'changed-disk',
+      statusDetail: '',
+      sourceKind: isInside(root, resolved) ? 'agents-project' : 'agents-global',
+      source: record.path,
+    })
+  }
+  // Candidate files that exist now but are absent from the durable injection record.
+  const candidates = []
+  for (const file of globalAgentsRoots()) candidates.push(file)
+  let dir = path.resolve(root)
+  const stop = path.resolve(cwd)
+  for (;;) {
+    for (const name of AGENT_FILE_NAMES) candidates.push(path.join(dir, name))
+    if (normalizeForCompare(dir) === normalizeForCompare(stop)) break
+    const rel = path.relative(dir, stop)
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) break
+    dir = path.join(dir, rel.split(path.sep)[0])
+  }
+  for (const filePath of candidates) {
+    if (!existsSync(filePath)) continue
+    if (seen.has(normalizeForCompare(filePath))) continue
+    const display = isInside(root, filePath) ? path.relative(root, filePath).replace(/\\/g, '/') : filePath
+    items.push({
+      name: baseName(filePath),
+      status: 'pending-disk',
+      statusDetail: '',
+      sourceKind: isInside(root, filePath) ? 'agents-project' : 'agents-global',
+      source: display,
+    })
+  }
+  const order = { injected: 0, 'changed-disk': 1, 'pending-disk': 2, 'removed-disk': 3 }
+  return items.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.source.localeCompare(b.source))
+}
+
+function runtimeItems(events) {
+  const { runtimeKinds } = agentInstructionState(events)
+  return [...runtimeKinds].sort().map(kind => ({
+    name: kind,
+    status: 'injected',
+    statusDetail: '',
+    sourceKind: 'runtime-source',
+    source: kind,
+  }))
+}
+
+export async function buildSessionInventory(ctx, manager, sessionId) {
+  let log
+  try {
+    log = await resolveSessionLog(ctx, sessionId)
+  } catch {
+    log = { session: {}, events: [] }
+  }
+  const agent = (() => {
+    try { return ctx.get('agents')?.get?.(sessionId) } catch { return undefined }
+  })()
+  let cwd = agent?.session?.header?.cwd ?? log?.session?.cwd ?? process.cwd()
+  if (agent) {
+    try { cwd = ctx.get('workingDirectory')?.get?.(agent.session) ?? cwd } catch {}
+  }
+  const root = projectRootFor(cwd)
+  // Ensure the project runtime exists and has refreshed from disk before snapshotting.
+  const projectState = manager.ensureProject(root)
+  if (!projectState.file.filePath) await manager.refreshProject(root)
+  const projectMcp = await manager.snapshot(root)
+  const projectNames = new Set(projectMcp.servers.map(server => server.name))
+  const actualTools = agentTools(ctx, agent)
+  const actualNames = new Set(actualTools.map(tool => tool.name))
+  const host = hostTools(ctx)
+  const toolGroups = classifyTools(actualTools, 'active')
+
+  let skillSnapshot = { skills: [], complete: true }
+  if (agent) {
+    try {
+      const workspace = {
+        cwd,
+        scope: agent,
+        signal: AbortSignal.timeout(5000),
+      }
+      const hostRef = ctx.get('workingDirectory')?.host?.(agent.session)
+      if (hostRef?.cwd) workspace.host = hostRef.id
+      skillSnapshot = await ctx.get('skills').snapshot(workspace)
+    } catch {}
+  }
+  const skills = skillsFromSnapshot(skillSnapshot, { modelSurfaceAvailable: actualNames.has('skill') })
+
+  const mcp = []
+  for (const server of managedServers(ctx)) {
+    if (projectNames.has(server.name)) {
+      mcp.push({
+        name: server.name,
+        status: 'overridden',
+        statusDetail: '',
+        sourceKind: 'mcp-global',
+        source: 'global MCP',
+        tools: mcpToolNames(host, server.name).map(name => ({ name, status: 'overridden' })),
+      })
+      continue
+    }
+    const globalToolNames = mcpToolNames(host, server.name)
+    mcp.push({
+      name: server.name,
+      status: mapManagedStatus(server.status),
+      statusDetail: '',
+      sourceKind: 'mcp-global',
+      source: 'global MCP',
+      tools: globalToolNames.map(name => ({ name, status: actualNames.has(name) ? 'visible' : 'unavailable' })),
+    })
+  }
+  const globalSeen = new Set(mcp.map(item => item.name))
+  for (const name of new Set(host.map(tool => mcpServerFromTool(tool.name)).filter(Boolean))) {
+    if (globalSeen.has(name) || projectNames.has(name)) continue
+    globalSeen.add(name)
+    const names = mcpToolNames(host, name)
+    mcp.push({
+      name,
+      status: 'connected',
+      statusDetail: 'inferred',
+      sourceKind: 'mcp-global',
+      source: 'global MCP',
+      tools: names.map(toolName => ({ name: toolName, status: actualNames.has(toolName) ? 'visible' : 'unavailable' })),
+    })
+  }
+  for (const server of projectMcp.servers) {
+    const toolNames = server.tools.map(tool => tool.name)
+    mcp.push({
+      name: server.name,
+      status: server.status.code,
+      statusDetail: server.error || '',
+      sourceKind: 'mcp-project',
+      source: '.dsh/mcp.json',
+      tools: toolNames.map(rawName => {
+        // Project servers publish tools only to matching agents under the canonical public name.
+        const publicName = publicToolName(server.name, rawName)
+        let status = 'unavailable'
+        if (server.status.code === 'connected') {
+          if (actualNames.has(publicName)) status = 'visible'
+          else if (server.toolLoading === 'on-demand') status = 'unloaded'
+        }
+        return { name: rawName, status }
+      }),
+    })
+  }
+  mcp.sort((a, b) => a.name.localeCompare(b.name))
+
+  const groups = [
+    { id: 'tools-builtin', items: toolGroups.builtin },
+    { id: 'tools-plugin', items: toolGroups.plugin },
+    { id: 'skills', items: skills },
+    { id: 'mcp', items: mcp },
+    { id: 'agents', items: await agentsItems(log?.events, cwd, root) },
+    {
+      id: 'other-prompt',
+      items: agent ? await promptItems(ctx, { agent, session: agent.session, scope: agent }) : [],
+    },
+    { id: 'other-runtime', items: runtimeItems(log?.events) },
+  ]
+  return {
+    kind: 'session',
+    generatedAt: new Date().toISOString(),
+    sessionId,
+    cwd,
+    projectRoot: root,
+    agentLive: Boolean(agent),
+    groups,
+    projectMcp,
+  }
+}

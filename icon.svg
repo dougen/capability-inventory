@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Capability inventory">
+  <rect width="64" height="64" rx="16" fill="#123B4A"/>
+  <rect x="14" y="14" width="36" height="9" rx="4.5" fill="#72E0D1"/>
+  <rect x="14" y="27.5" width="28" height="9" rx="4.5" fill="#B7F3EA"/>
+  <rect x="14" y="41" width="20" height="9" rx="4.5" fill="#E8FFFB"/>
+  <circle cx="45" cy="46" r="9" fill="#F6B84A"/>
+  <path d="M41 46.2l2.8 2.8 5-5.6" fill="none" stroke="#123B4A" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

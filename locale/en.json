@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Capability inventory",
+    "description": "Shows what DSH automatically injects into model context, and manages project-level MCP servers."
+  }
+}

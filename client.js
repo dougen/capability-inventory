@@ -1,0 +1,943 @@
+window.__ModuleLoader__.load({
+  id: '@local/capability-inventory',
+  factory(require) {
+    const React = require('react')
+    const h = React.createElement
+    const { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } = React
+
+    const API = '/api/capability-inventory'
+    const PLUGIN_ID = 'capability-inventory'
+    const ENTRY_LABEL = { zh: '能力清单', en: 'Capability inventory' }
+
+    const STR = {
+      zh: {
+        categories: '能力分类', globalTitle: '全局能力清单', sessionTitle: '当前会话能力清单',
+        loading: '正在读取…', refresh: '刷新',
+        retry: '重试', error: '读取失败', empty: '暂无条目', toolsNote: '这里列出宿主注册的工具全集；实际可见性见当前会话的“能力清单”。',
+        globalOtherNote: '只列能脱离会话确定的提示项；运行时上下文和提醒在会话页查看。',
+        sessionOtherNote: '只显示提示项和来源，不显示正文。', noAgent: '当前会话没有活动的 Agent；工具、skills 和提示汇编暂不可用。',
+        projectMcp: '项目 MCP', projectMcpSub: '配置保存在项目根的 .dsh/mcp.json；仅当前会话所属项目可编辑。',
+        addServer: '添加 server', edit: '编辑', delete: '删除', authorize: '待授权 · 查看并授权', authorizeShort: '授权',
+        revoke: '撤销授权', enable: '启用', disable: '停用', cancel: '取消', save: '保存', back: '返回',
+        authTitle: '授权项目 MCP server', authBody: '授权后，这个配置会在当前项目内启动，并仅向属于该项目的会话提供工具。外部修改配置后需要重新授权。',
+        authCommand: '启动命令', authArgs: '参数', authCwd: '工作目录', authUrl: '地址', authEnv: '环境变量键', authHeaders: '请求头键',
+        authConfirm: '确认授权并启动', authRevokeConfirm: '撤销后立即断开连接，并从当前项目和所属会话移除它的工具。是否继续？',
+        deleteConfirm: '删除后将从项目文件中移除这个 server 并撤销授权。是否继续？',
+        editTitleNew: '添加项目 MCP server', editTitle: '编辑项目 MCP server', name: '名称', enabled: '启用',
+        transport: '传输方式', command: '命令', args: '参数（每行一个）', cwd: '工作目录', url: '地址',
+        env: '环境变量', headers: '请求头', addRow: '添加一项', key: '键', value: '值', removeRow: '移除',
+        toolLoading: '工具加载', defaultValue: '默认', onDemand: '按需（on-demand）', eager: '立即（eager）',
+        startupTimeout: '启动超时（ms）', callTimeout: '调用超时（ms）', simpleTab: '表单', advancedTab: '高级',
+        advancedNote: '高级 JSON 会显示该 server 的原始配置，包括字面量凭据；请勿在共享屏幕上编辑。',
+        saveError: '保存失败', loadingConfig: '正在读取配置…', toolsGroup: '工具', basicGroup: '系统内置', pluginGroup: '插件',
+        skillsGroup: 'Skills', mcpGroup: 'MCP', mcpGlobalSub: '全局', mcpProjectSub: '项目',
+        agentsGroup: 'AGENTS.md', otherInjections: '其他注入', otherRuntimeGroup: '运行时提醒',
+        expandTools: '展开工具', collapseTools: '收起工具',
+        searchPlaceholder: '按名称查找…', clearSearch: '清除查找', noMatches: '没有匹配的名称',
+        toolsCount: '项', serverTools: '工具', noTools: '未发现工具',
+        global: '全局', session: '会话', cwd: '工作目录', projectRoot: '项目根', sourceLabel: '来源',
+        credentialHint: '支持 ${credential:REF} 模板；环境变量和请求头的字面量值默认遮盖。',
+        contextPrompt: '系统提示与运行时上下文', statusLabel: '状态',
+        srcMcpGlobal: '全局 MCP', srcMcpProject: '.dsh/mcp.json',
+        srcSystemPrompt: '系统提示 section',
+        srcRuntimeContext: '动态 context', srcRuntimeSource: '运行时来源',
+        status: {
+          registered: '已注册', active: '已生效', 'user-only': '仅用户可调用', 'not-injected': '未注入模型',
+          connected: '已连接', connecting: '连接中', disconnected: '已断开', failed: '失败', disabled: '已停用',
+          'pending-auth': '待授权', invalid: '配置无效', 'file-error': '文件错误', overridden: '被项目覆盖',
+          visible: '已可见', unavailable: '不可见', present: '文件存在', absent: '未找到', injected: '已注入',
+          unloaded: '按需未加载',
+          'changed-disk': '磁盘已变更，尚未重新注入', 'pending-disk': '磁盘新增，尚未注入',
+          'removed-disk': '磁盘已删除，会话仍保留', effective: '已生效', 'global-available': '全局已注册',
+          inferred: '已连接（推断）',
+        },
+        detailIncomplete: '发现不完整', detailInferred: '推断',
+      },
+      en: {
+        categories: 'Capability categories', globalTitle: 'Global capability inventory',
+        sessionTitle: 'Session capability inventory',
+        loading: 'Loading…', refresh: 'Refresh',
+        retry: 'Retry', error: 'Failed to load', empty: 'No items', toolsNote: 'All tools registered on the host; see this session’s Capability inventory for actual visibility.',
+        globalOtherNote: 'Only prompt items determinable outside a session; runtime context and reminders are on the session page.',
+        sessionOtherNote: 'Only item names and sources are shown, never their text.', noAgent: 'This session has no live Agent; tools, skills and prompt assembly are unavailable.',
+        projectMcp: 'Project MCP', projectMcpSub: 'Stored at the project root in .dsh/mcp.json; editable only for the current session’s project.',
+        addServer: 'Add server', edit: 'Edit', delete: 'Delete', authorize: 'Authorization required · Review and authorize', authorizeShort: 'Authorize',
+        revoke: 'Revoke', enable: 'Enable', disable: 'Disable', cancel: 'Cancel', save: 'Save', back: 'Back',
+        authTitle: 'Authorize project MCP server', authBody: 'Once authorized, this configuration starts inside the current project and exposes tools only to sessions in that project. External config changes require authorization again.',
+        authCommand: 'Command', authArgs: 'Arguments', authCwd: 'Working directory', authUrl: 'URL', authEnv: 'Environment keys', authHeaders: 'Header keys',
+        authConfirm: 'Authorize and start', authRevokeConfirm: 'Revoking disconnects immediately and removes its tools from the project and its sessions. Continue?',
+        deleteConfirm: 'Deleting removes this server from the project file and revokes its authorization. Continue?',
+        editTitleNew: 'Add project MCP server', editTitle: 'Edit project MCP server', name: 'Name', enabled: 'Enabled',
+        transport: 'Transport', command: 'Command', args: 'Arguments (one per line)', cwd: 'Working directory', url: 'URL',
+        env: 'Environment', headers: 'Headers', addRow: 'Add row', key: 'Key', value: 'Value', removeRow: 'Remove',
+        toolLoading: 'Tool loading', defaultValue: 'Default', onDemand: 'On demand', eager: 'Eager',
+        startupTimeout: 'Startup timeout (ms)', callTimeout: 'Call timeout (ms)', simpleTab: 'Form', advancedTab: 'Advanced',
+        advancedNote: 'Advanced JSON shows the server’s raw configuration, including literal credentials. Do not edit on a shared screen.',
+        saveError: 'Save failed', loadingConfig: 'Loading configuration…', toolsGroup: 'Tools', basicGroup: 'Built-in',
+        pluginGroup: 'Plugins', skillsGroup: 'Skills', mcpGroup: 'MCP',
+        mcpGlobalSub: 'Global', mcpProjectSub: 'Project',
+        agentsGroup: 'AGENTS.md', otherInjections: 'Other injections', otherRuntimeGroup: 'Runtime reminders',
+        expandTools: 'Show tools', collapseTools: 'Hide tools',
+        searchPlaceholder: 'Find by name…', clearSearch: 'Clear search', noMatches: 'No matching names',
+        toolsCount: 'items', serverTools: 'Tools', noTools: 'No tools discovered',
+        global: 'Global', session: 'Session', cwd: 'Working directory', projectRoot: 'Project root', sourceLabel: 'Source',
+        credentialHint: 'Supports ${credential:REF}; literal environment and header values are masked by default.',
+        contextPrompt: 'System prompt and runtime context', statusLabel: 'Status',
+        srcMcpGlobal: 'Global MCP',
+        srcMcpProject: '.dsh/mcp.json',
+        srcSystemPrompt: 'System prompt section', srcRuntimeContext: 'Dynamic context', srcRuntimeSource: 'Runtime source',
+        status: {
+          registered: 'Registered', active: 'Active', 'user-only': 'User-invocable only', 'not-injected': 'Not injected into model',
+          connected: 'Connected', connecting: 'Connecting', disconnected: 'Disconnected', failed: 'Failed', disabled: 'Disabled',
+          'pending-auth': 'Authorization required', invalid: 'Invalid configuration', 'file-error': 'File error',
+          overridden: 'Overridden by project', visible: 'Visible', unavailable: 'Not visible', present: 'File exists',
+          unloaded: 'Not loaded (on-demand)',
+          absent: 'Not found', injected: 'Injected', 'changed-disk': 'Changed on disk, not re-injected',
+          'pending-disk': 'New on disk, not yet injected', 'removed-disk': 'Removed from disk, still in session',
+          effective: 'Active', 'global-available': 'Globally available', inferred: 'Connected (inferred)',
+        },
+        detailIncomplete: 'Discovery incomplete', detailInferred: 'inferred',
+      },
+    }
+
+    function useLocale(ctx) {
+      const snapshot = useSyncExternalStore(
+        cb => ctx.locale.subscribe(cb),
+        () => ctx.locale.getSnapshot(),
+        () => ctx.locale.getSnapshot(),
+      )
+      const lang = String(snapshot?.active || 'en').toLowerCase().startsWith('zh') ? 'zh' : 'en'
+      return lang
+    }
+
+    async function api(path, options = {}) {
+      const res = await fetch(`${API}${path}`, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        ...options,
+        headers: {
+          ...(options.body ? { 'content-type': 'application/json' } : {}),
+          ...(options.headers || {}),
+        },
+        body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body,
+      })
+      let payload
+      try {
+        payload = await res.json()
+      } catch {
+        throw new Error(`HTTP ${res.status}`)
+      }
+      if (!res.ok || !payload?.ok) throw new Error(payload?.error?.message || `HTTP ${res.status}`)
+      return payload.data
+    }
+
+    function useSnapshot(path, active = true) {
+      const [data, setData] = useState(undefined)
+      const [error, setError] = useState('')
+      const [loading, setLoading] = useState(true)
+      const alive = useRef(true)
+      const load = useCallback(async (quiet = false) => {
+        if (!path) { setLoading(false); return }
+        if (!quiet) setLoading(true)
+        try {
+          const next = await api(path)
+          if (!alive.current) return
+          setData(next)
+          setError('')
+        } catch (err) {
+          if (alive.current) setError(err instanceof Error ? err.message : String(err))
+        } finally {
+          if (alive.current) setLoading(false)
+        }
+      }, [path])
+      useEffect(() => {
+        alive.current = true
+        void load()
+        if (!active) return () => { alive.current = false }
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(true) }, 2500)
+        const onFocus = () => void load(true)
+        const onVisibility = () => { if (document.visibilityState === 'visible') void load(true) }
+        window.addEventListener('focus', onFocus)
+        document.addEventListener('visibilitychange', onVisibility)
+        return () => {
+          alive.current = false
+          clearInterval(timer)
+          window.removeEventListener('focus', onFocus)
+          document.removeEventListener('visibilitychange', onVisibility)
+        }
+      }, [load, active])
+      return { data, error, loading, refresh: load, setData }
+    }
+
+    function toneFor(code) {
+      if (['active', 'connected', 'visible', 'injected', 'effective', 'present', 'registered'].includes(code)) return 'ok'
+      if (['failed', 'invalid', 'file-error'].includes(code)) return 'error'
+      if (['user-only', 'not-injected', 'pending-auth', 'pending-disk', 'changed-disk', 'disabled', 'overridden', 'unavailable', 'unloaded', 'connecting', 'removed-disk', 'absent', 'disconnected'].includes(code)) return 'warn'
+      return 'neutral'
+    }
+
+    function statusLabel(t, code) {
+      return t.status[code] || code || '—'
+    }
+
+    function sourceLabel(t, item) {
+      switch (item.sourceKind) {
+        case 'builtin':
+        case 'plugin': return item.source || ''
+        case 'mcp-global': return t.srcMcpGlobal
+        case 'mcp-project': return t.srcMcpProject
+        case 'system-prompt': return t.srcSystemPrompt
+        case 'runtime-context': return t.srcRuntimeContext
+        case 'runtime-source': return item.source || t.srcRuntimeSource
+        case 'skill-global':
+        case 'skill-project': return item.source || ''
+        case 'agents-global': return `${t.global} · ${item.source}`
+        case 'agents-project': return `${t.projectRoot} · ${item.source}`
+        default: return item.source || ''
+      }
+    }
+
+    function detailLabel(t, detail) {
+      if (!detail) return ''
+      if (detail === 'inferred') return t.detailInferred
+      if (detail === 'incomplete') return t.detailIncomplete
+      return detail
+    }
+
+    function Badge({ code, t, detail }) {
+      const text = statusLabel(t, code)
+      return h('span', { className: `ci-badge ci-${toneFor(code)}`, title: detailLabel(t, detail) || undefined },
+        h('span', { className: 'ci-dot', 'aria-hidden': true }), text)
+    }
+
+    function ItemCard({ item, t }) {
+      const detail = detailLabel(t, item.statusDetail)
+      const source = sourceLabel(t, item)
+      return h('li', { className: 'ci-item-card' },
+        h('div', { className: 'ci-item-head' },
+          h('span', { className: 'ci-item-title', title: item.name }, item.name),
+          h(Badge, { code: item.status, t, detail: item.statusDetail })),
+        detail ? h('span', { className: 'ci-item-detail' }, detail) : null,
+        h('span', { className: 'ci-item-source', title: source }, source),
+      )
+    }
+
+    function ToolDisclosure({ tools, t }) {
+      const [open, setOpen] = useState(false)
+      return h('div', { className: 'ci-tool-disclosure' },
+        h('button', {
+          type: 'button',
+          className: 'ci-collapse-btn',
+          'aria-expanded': open,
+          onClick: () => setOpen(value => !value),
+        },
+        h('span', { className: `ci-caret${open ? ' ci-caret-open' : ''}`, 'aria-hidden': true }, '▸'),
+        `${open ? t.collapseTools : t.expandTools} (${tools.length})`),
+        open
+          ? h('ul', { className: 'ci-tools', tabIndex: 0, 'aria-label': `${t.serverTools} (${tools.length})` }, tools.map(tool =>
+            h('li', { key: tool.name, className: 'ci-tool' },
+              h('span', { className: 'ci-tool-name', title: tool.name }, tool.name))))
+          : null)
+    }
+
+    function McpCard({ item, t }) {
+      const tools = Array.isArray(item.tools) ? item.tools : []
+      const source = sourceLabel(t, item)
+      return h('li', { className: 'ci-item-card ci-mcp-card' },
+        h('div', { className: 'ci-item-head' },
+          h('span', { className: 'ci-item-title', title: item.name }, item.name),
+          h(Badge, { code: item.status, t, detail: item.statusDetail })),
+        h('span', { className: 'ci-item-source', title: source }, source),
+        tools.length ? h(ToolDisclosure, { tools, t }) : null)
+    }
+
+    function SearchBar({ value, onChange, t, result, total }) {
+      const active = value.trim().length > 0
+      return h('div', { className: 'ci-search', role: 'search' },
+        h('span', { className: 'ci-search-icon', 'aria-hidden': true },
+          h('svg', { width: 15, height: 15, viewBox: '0 0 24 24', fill: 'none' },
+            h('circle', { cx: 10.5, cy: 10.5, r: 6.5, stroke: 'currentColor', 'stroke-width': 1.8 }),
+            h('path', { d: 'M15.5 15.5L21 21', stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round' }))),
+        h('input', {
+          type: 'search',
+          className: 'ci-search-input',
+          value,
+          placeholder: t.searchPlaceholder,
+          'aria-label': t.searchPlaceholder,
+          autoComplete: 'off',
+          spellCheck: false,
+          onChange: event => onChange(event.target.value),
+          onKeyDown: event => { if (event.key === 'Escape' && value) { event.preventDefault(); onChange('') } },
+        }),
+        active && typeof total === 'number' ? h('span', { className: 'ci-search-count', 'aria-live': 'polite' }, `${result}/${total}`) : null,
+        value
+          ? h('button', { type: 'button', className: 'ci-search-clear', 'aria-label': t.clearSearch, onClick: () => onChange('') }, '×')
+          : null)
+    }
+
+    function cardsFor(items, kind, t) {
+      if (!items.length) return h('p', { className: 'ci-empty' }, t.empty)
+      return h('ul', { className: 'ci-card-grid' }, items.map((item, index) => kind === 'mcp'
+        ? h(McpCard, { key: `${item.sourceKind}-${item.name}-${index}`, item, t })
+        : h(ItemCard, { key: `${item.sourceKind}-${item.name}-${item.source}-${index}`, item, t })))
+    }
+
+    function listKeyboard(event, index, count, selectId) {
+      let next
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % count
+      else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') next = (index - 1 + count) % count
+      else if (event.key === 'Home') next = 0
+      else if (event.key === 'End') next = count - 1
+      else return
+      event.preventDefault()
+      const buttons = [...event.currentTarget.parentElement.querySelectorAll('[role="tab"]')]
+      const target = buttons[next]
+      if (!target) return
+      target.focus()
+      const id = target.getAttribute('data-tab-id')
+      if (id) selectId(id)
+    }
+
+    function GroupSwitch({ groups, t, scope, label, query = '' }) {
+      const [active, setActive] = useState(null)
+      const current = groups.find(group => group.id === active) || groups[0]
+      if (!current) return null
+      const multiple = groups.length > 1
+      const panelId = `ci-subpanel-${scope}-${current.id}`
+      const tabId = `ci-subtab-${scope}-${current.id}`
+      const needle = query.trim().toLowerCase()
+      const matches = name => String(name ?? '').toLowerCase().includes(needle)
+      const visibleFor = group => {
+        const all = group.items || []
+        return needle ? all.filter(item => matches(item.name)) : all
+      }
+      const countFor = group => {
+        if (group.custom) {
+          if (!group.filterNames) return group.count ?? 0
+          return needle ? group.filterNames.filter(matches).length : group.filterNames.length
+        }
+        return visibleFor(group).length
+      }
+      const visible = visibleFor(current)
+      return h('div', { className: 'ci-subswitch' },
+        multiple ? h('div', { className: 'ci-subtabs', role: 'tablist', 'aria-label': label || t.categories },
+          groups.map((group, index) => h('button', {
+            key: group.id,
+            id: `ci-subtab-${scope}-${group.id}`,
+            type: 'button',
+            role: 'tab',
+            'data-tab-id': group.id,
+            'aria-selected': current.id === group.id,
+            'aria-controls': `ci-subpanel-${scope}-${group.id}`,
+            tabIndex: current.id === group.id ? 0 : -1,
+            className: `ci-subtab${current.id === group.id ? ' ci-subtab-active' : ''}`,
+            onClick: () => setActive(group.id),
+            onKeyDown: event => listKeyboard(event, index, groups.length, setActive),
+          }, group.title, group.showCount === false ? null : h('span', { className: 'ci-subcount' }, String(countFor(group)))))) : null,
+        h('div', {
+          id: panelId,
+          className: `ci-tab-panel${current.custom ? ' ci-custom-panel' : ''}`,
+          role: 'tabpanel',
+          'aria-labelledby': multiple ? tabId : undefined,
+          'aria-label': multiple ? undefined : current.title,
+        },
+        current.note ? h('p', { className: 'ci-note' }, current.note) : null,
+        current.custom
+          ? current.render(query)
+          : (visible.length ? cardsFor(visible, current.kind, t) : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty))))
+    }
+
+    function InventoryTabs({ snapshot, t, renderProject }) {
+      const byId = new Map((snapshot.groups || []).map(group => [group.id, group.items || []]))
+      const items = id => byId.get(id) || []
+      const [active, setActive] = useState(null)
+      const [query, setQuery] = useState('')
+      const toolsNote = snapshot.kind === 'global' ? t.toolsNote : undefined
+      const groups = []
+      const builtin = items('tools-builtin')
+      const plugin = items('tools-plugin')
+      if (byId.has('tools-builtin') || byId.has('tools-plugin')) {
+        groups.push({
+          id: 'tools', title: t.toolsGroup, count: builtin.length + plugin.length,
+          content: () => h(GroupSwitch, {
+            scope: 'tools',
+            label: t.toolsGroup,
+            t,
+            query,
+            groups: [
+              { id: 'builtin', title: t.basicGroup, count: builtin.length, note: toolsNote, items: builtin, kind: 'tools' },
+              { id: 'plugin', title: t.pluginGroup, count: plugin.length, note: toolsNote, items: plugin, kind: 'tools' },
+            ],
+          }),
+        })
+      }
+      if (byId.has('skills')) {
+        const allSkills = items('skills')
+        const globalSkills = allSkills.filter(item => item.sourceKind !== 'skill-project')
+        const projectSkills = allSkills.filter(item => item.sourceKind === 'skill-project')
+        const skillGroups = [{
+          id: 'global', title: t.mcpGlobalSub, count: globalSkills.length, items: globalSkills, kind: 'skills',
+        }]
+        if (snapshot.kind === 'session') {
+          skillGroups.push({
+            id: 'project', title: t.mcpProjectSub, count: projectSkills.length, items: projectSkills, kind: 'skills',
+          })
+        }
+        groups.push({
+          id: 'skills', title: t.skillsGroup, count: allSkills.length,
+          content: () => h(GroupSwitch, { scope: 'skills', label: t.skillsGroup, t, query, groups: skillGroups }),
+        })
+      }
+      if (byId.has('mcp')) {
+        const allMcp = items('mcp')
+        const globalMcp = allMcp.filter(item => item.sourceKind !== 'mcp-project')
+        const projectMcpItems = allMcp.filter(item => item.sourceKind === 'mcp-project')
+        const mcpGroups = [{
+          id: 'global', title: t.mcpGlobalSub, count: globalMcp.length, items: globalMcp, kind: 'mcp',
+        }]
+        if (renderProject) {
+          mcpGroups.push({
+            id: 'project', title: t.mcpProjectSub, count: projectMcpItems.length, custom: true,
+            filterNames: projectMcpItems.map(item => item.name),
+            render: query => renderProject({ items: projectMcpItems, query }),
+          })
+        }
+        groups.push({
+          id: 'mcp', title: t.mcpGroup, count: allMcp.length,
+          content: () => h(GroupSwitch, { scope: 'mcp', label: t.mcpGroup, t, query, groups: mcpGroups }),
+        })
+      }
+      if (byId.has('agents')) {
+        groups.push({
+          id: 'agents', title: t.agentsGroup, count: items('agents').length,
+          content: () => h(GroupSwitch, {
+            scope: 'files', t, query,
+            groups: [{ id: 'all', title: t.agentsGroup, showCount: false, items: items('agents'), kind: 'files' }],
+          }),
+        })
+      }
+      if (byId.has('other-prompt') || byId.has('other-runtime')) {
+        const prompt = items('other-prompt')
+        const runtime = items('other-runtime')
+        const otherGroups = []
+        if (byId.has('other-prompt')) {
+          otherGroups.push({
+            id: 'prompt', title: t.contextPrompt, count: prompt.length, items: prompt, kind: 'other',
+            note: snapshot.kind === 'global' ? t.globalOtherNote : t.sessionOtherNote,
+          })
+        }
+        if (byId.has('other-runtime')) {
+          otherGroups.push({
+            id: 'runtime', title: t.otherRuntimeGroup, count: runtime.length, items: runtime, kind: 'other',
+            note: t.sessionOtherNote,
+          })
+        }
+        groups.push({
+          id: 'other', title: t.otherInjections, count: prompt.length + runtime.length,
+          content: () => h(GroupSwitch, { scope: 'other', label: t.otherInjections, t, query, groups: otherGroups }),
+        })
+      }
+      const current = groups.find(group => group.id === active) || groups[0]
+      if (!current) return null
+      const selectTab = id => { setActive(id); setQuery('') }
+      return h('div', { className: 'ci-inventory' },
+        h('div', { className: 'ci-kind-header' },
+          h('div', { className: 'ci-kind-tabs', role: 'tablist', 'aria-label': t.categories },
+            groups.map((group, index) => h('button', {
+              key: group.id,
+              id: `ci-kind-tab-${group.id}`,
+              type: 'button',
+              role: 'tab',
+              'data-tab-id': group.id,
+              'aria-selected': current.id === group.id,
+              'aria-controls': `ci-kind-panel-${group.id}`,
+              tabIndex: current.id === group.id ? 0 : -1,
+              className: `ci-kind-tab${current.id === group.id ? ' ci-kind-tab-active' : ''}`,
+              onClick: () => selectTab(group.id),
+              onKeyDown: event => listKeyboard(event, index, groups.length, selectTab),
+            }, h('span', null, group.title), h('span', { className: 'ci-kind-count' }, String(group.count))))),
+          h(SearchBar, { value: query, onChange: setQuery, t })),
+        h('div', {
+          id: `ci-kind-panel-${current.id}`,
+          className: 'ci-kind-panel',
+          role: 'tabpanel',
+          'aria-labelledby': `ci-kind-tab-${current.id}`,
+        }, current.content()))
+    }
+
+    function Dialog({ title, onClose, children, fixed = false }) {
+      const ref = useRef(null)
+      useEffect(() => {
+        const el = ref.current
+        if (el && !el.open) el.showModal()
+        return () => { if (el?.open) el.close() }
+      }, [])
+      return h('dialog', {
+        ref,
+        className: `ci-dialog${fixed ? ' ci-dialog-fixed' : ''}`,
+        'aria-label': title,
+        onCancel: event => { event.preventDefault(); onClose() },
+        onClick: event => { if (event.target === ref.current) onClose() },
+      },
+      h('div', { className: 'ci-dialog-head' },
+        h('h2', null, title),
+        h('button', { type: 'button', className: 'ci-icon-btn', 'aria-label': 'Close', onClick: onClose }, '×')),
+      h('div', { className: 'ci-dialog-body' }, children))
+    }
+
+    function AuthDialog({ sessionId, name, t, onClose, onDone }) {
+      const [summary, setSummary] = useState(null)
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      useEffect(() => {
+        let cancelled = false
+        api(`/session/${encodeURIComponent(sessionId)}/project-mcp/summary/${encodeURIComponent(name)}`)
+          .then(result => { if (!cancelled) setSummary(result.summary) })
+          .catch(err => { if (!cancelled) setError(err.message) })
+        return () => { cancelled = true }
+      }, [sessionId, name])
+      async function approve() {
+        setBusy(true); setError('')
+        try {
+          await api(`/session/${encodeURIComponent(sessionId)}/project-mcp/authorize/${encodeURIComponent(name)}`, { method: 'POST' })
+          await onDone()
+          onClose()
+        } catch (err) {
+          setError(err.message)
+          setBusy(false)
+        }
+      }
+      const rows = summary ? (summary.transport === 'stdio'
+        ? [[t.authCommand, summary.command], [t.authArgs, (summary.args || []).join(' ')], [t.authCwd, summary.cwd], [t.authEnv, (summary.envKeys || []).join(', ')]]
+        : [[t.authUrl, summary.url], [t.authHeaders, (summary.headerKeys || []).join(', ')]]) : []
+      return h(Dialog, { title: t.authTitle, onClose },
+        h('p', { className: 'ci-dialog-lead' }, t.authBody),
+        error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
+        !summary && !error ? h('p', { className: 'ci-muted' }, t.loadingConfig) : null,
+        summary ? h('dl', { className: 'ci-summary' }, rows.map(([label, value]) =>
+          h('div', { key: label, className: 'ci-summary-row' },
+            h('dt', null, label), h('dd', null, value || '—')))) : null,
+        h('div', { className: 'ci-dialog-actions' },
+          h('button', { type: 'button', className: 'ci-btn', onClick: onClose }, t.cancel),
+          h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !summary, onClick: approve }, t.authConfirm)))
+    }
+
+    function KeyValueRows({ label, value, onChange, t }) {
+      const entries = Object.entries(value || {})
+      const update = next => onChange(Object.fromEntries(next.filter(([k]) => k.trim())))
+      return h('div', { className: 'ci-field ci-field-full' },
+        h('span', { className: 'ci-label' }, label),
+        h('div', { className: 'ci-kv-list' }, entries.map(([key, val], index) =>
+          h('div', { key: index, className: 'ci-kv-row' },
+            h('input', { className: 'ci-input', 'aria-label': `${label} ${t.key} ${index + 1}`, placeholder: t.key, value: key,
+              onChange: e => update(entries.map((pair, i) => i === index ? [e.target.value, pair[1]] : pair)) }),
+            h('input', { className: 'ci-input', type: 'password', autoComplete: 'off', 'aria-label': `${label} ${t.value} ${index + 1}`, placeholder: t.value, value: val,
+              onChange: e => update(entries.map((pair, i) => i === index ? [pair[0], e.target.value] : pair)) }),
+            h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => update(entries.filter((_, i) => i !== index)) }, t.removeRow)))),
+        h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => update([...entries, ['', '']]) }, t.addRow))
+    }
+
+    function ServerEditor({ sessionId, initial, t, onClose, onDone }) {
+      const isNew = Boolean(initial.isNew)
+      const [name, setName] = useState(initial.name || '')
+      const [entry, setEntry] = useState(initial.entry)
+      const [revision, setRevision] = useState(initial.revision)
+      const [mode, setMode] = useState('simple')
+      const [jsonText, setJsonText] = useState(() => JSON.stringify(initial.entry, null, 2))
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      const set = patch => setEntry(prev => ({ ...prev, ...patch }))
+      const isStdio = entry.transport === 'stdio'
+      function setTransport(next) {
+        setError('')
+        setEntry(prev => {
+          const copy = { ...prev, transport: next }
+          if (next === 'stdio') { delete copy.url; delete copy.headers; if (!copy.command) copy.command = ''; if (!copy.args) copy.args = []; if (!copy.env) copy.env = {} }
+          else { delete copy.command; delete copy.args; delete copy.env; delete copy.cwd; if (!copy.url) copy.url = ''; if (!copy.headers) copy.headers = {} }
+          return copy
+        })
+      }
+      function switchMode(next) {
+        if (next === mode) return
+        if (next === 'advanced') {
+          setJsonText(JSON.stringify(entry, null, 2))
+          setMode('advanced')
+        } else {
+          try {
+            const parsed = JSON.parse(jsonText)
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid')
+            setEntry(parsed)
+            setError('')
+            setMode('simple')
+          } catch {
+            setError('JSON 格式无效')
+          }
+        }
+      }
+      async function save(event) {
+        event.preventDefault(); setError('')
+        let outgoing = entry
+        if (mode === 'advanced') {
+          try { outgoing = JSON.parse(jsonText) } catch { setError('JSON 格式无效'); return }
+        }
+        if (!isNew) delete outgoing.name
+        if (!name.trim()) { setError(t.name); return }
+        setBusy(true)
+        try {
+          await api(`/session/${encodeURIComponent(sessionId)}/project-mcp/servers/${encodeURIComponent(name.trim())}`, {
+            method: 'PUT',
+            body: { entry: outgoing, expectedRevision: revision },
+          })
+          await onDone()
+          onClose()
+        } catch (err) {
+          setError(err.message)
+          setBusy(false)
+        }
+      }
+      const timeoutField = (key, label) => h('label', { className: 'ci-field' },
+        h('span', { className: 'ci-label' }, label),
+        h('input', { className: 'ci-input', type: 'number', min: 1, value: entry[key] ?? '',
+          onChange: e => { const v = e.target.value; set({ [key]: v === '' ? undefined : Number(v) }) } }))
+      return h(Dialog, { title: isNew ? t.editTitleNew : t.editTitle, onClose, fixed: true },
+        h('form', { className: 'ci-form', onSubmit: save },
+          h('div', { className: 'ci-tabs', role: 'tablist' },
+            h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'simple', className: `ci-tab${mode === 'simple' ? ' ci-tab-active' : ''}`, onClick: () => switchMode('simple') }, t.simpleTab),
+            h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'advanced', className: `ci-tab${mode === 'advanced' ? ' ci-tab-active' : ''}`, onClick: () => switchMode('advanced') }, t.advancedTab)),
+          error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
+          mode === 'advanced'
+            ? h('div', { className: 'ci-field ci-field-full ci-json-field' },
+              h('p', { className: 'ci-warning' }, t.advancedNote),
+              h('textarea', { className: 'ci-textarea ci-json', 'aria-label': t.advancedTab, spellCheck: false, value: jsonText, onChange: e => setJsonText(e.target.value) }))
+            : h('div', { className: 'ci-form-grid' },
+              h('label', { className: 'ci-field' }, h('span', { className: 'ci-label' }, t.name),
+                h('input', { className: 'ci-input', required: true, disabled: !isNew, value: name, onChange: e => setName(e.target.value), pattern: '[A-Za-z0-9_\\-]{1,32}' })),
+              h('label', { className: 'ci-field ci-check' },
+                h('input', { type: 'checkbox', checked: entry.enabled !== false, onChange: e => set({ enabled: e.target.checked }) }),
+                h('span', null, t.enabled)),
+              h('label', { className: 'ci-field' }, h('span', { className: 'ci-label' }, t.transport),
+                h('select', { className: 'ci-input', value: entry.transport, onChange: e => setTransport(e.target.value) },
+                  h('option', { value: 'stdio' }, 'stdio'), h('option', { value: 'streamable-http' }, 'streamable-http'))),
+              h('label', { className: 'ci-field' }, h('span', { className: 'ci-label' }, t.toolLoading),
+                h('select', { className: 'ci-input', value: entry.toolLoading || '', onChange: e => {
+                  const value = e.target.value
+                  setEntry(prev => { const copy = { ...prev }; if (value) copy.toolLoading = value; else delete copy.toolLoading; return copy })
+                } },
+                h('option', { value: '' }, t.defaultValue), h('option', { value: 'eager' }, t.eager), h('option', { value: 'on-demand' }, t.onDemand))),
+              isStdio
+                ? h(React.Fragment, null,
+                  h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.command),
+                    h('input', { className: 'ci-input', required: true, value: entry.command ?? '', onChange: e => set({ command: e.target.value }) })),
+                  h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.args),
+                    h('textarea', { className: 'ci-textarea', rows: 2, value: (entry.args || []).join('\n'), onChange: e => set({ args: e.target.value.split('\n').filter((_, i, a) => i < a.length - 1 || a[i] !== '') }) })),
+                  h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.cwd),
+                    h('input', { className: 'ci-input', value: entry.cwd ?? '', onChange: e => set({ cwd: e.target.value || undefined }) })),
+                  h(KeyValueRows, { label: t.env, value: entry.env || {}, onChange: env => set({ env }), t }))
+                : h(React.Fragment, null,
+                  h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.url),
+                    h('input', { className: 'ci-input', required: true, type: 'url', value: entry.url ?? '', onChange: e => set({ url: e.target.value }) })),
+                  h(KeyValueRows, { label: t.headers, value: entry.headers || {}, onChange: headers => set({ headers }), t })),
+              h('p', { className: 'ci-hint ci-field-full' }, t.credentialHint),
+              timeoutField('startupTimeoutMs', t.startupTimeout),
+              timeoutField('toolCallTimeoutMs', t.callTimeout)),
+          h('div', { className: 'ci-dialog-actions' },
+            h('button', { type: 'button', className: 'ci-btn', onClick: onClose }, t.cancel),
+            h('button', { type: 'submit', className: 'ci-btn ci-btn-primary', disabled: busy }, busy ? t.loading : t.save))))
+    }
+
+    function ProjectMcpCard({ sessionId, data, t, refresh, inventory = [], query = '' }) {
+      const [editor, setEditor] = useState(null)
+      const [authName, setAuthName] = useState(null)
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState('')
+      const allServers = data?.servers || []
+      const needle = query.trim().toLowerCase()
+      const servers = needle ? allServers.filter(server => server.name.toLowerCase().includes(needle)) : allServers
+      const encoded = name => encodeURIComponent(name)
+      async function edit(name) {
+        setError(''); setBusy(`edit:${name}`)
+        try {
+          const result = await api(`/session/${encodeURIComponent(sessionId)}/project-mcp/edit/${encoded(name)}`)
+          setEditor({ name, entry: result.entry, revision: result.revision, isNew: false })
+        } catch (err) { setError(err.message) } finally { setBusy('') }
+      }
+      function add() {
+        setError('')
+        setEditor({ name: '', isNew: true, revision: data?.revision || '', entry: { transport: 'stdio', command: '', args: [], env: {}, enabled: true, toolLoading: 'eager' } })
+      }
+      async function toggle(server) {
+        setError(''); setBusy(`toggle:${server.name}`)
+        try {
+          const current = await api(`/session/${encodeURIComponent(sessionId)}/project-mcp/edit/${encoded(server.name)}`)
+          await api(`/session/${encodeURIComponent(sessionId)}/project-mcp/servers/${encoded(server.name)}`, {
+            method: 'PUT', body: { entry: { ...current.entry, enabled: server.enabled === false }, expectedRevision: current.revision },
+          })
+          await refresh()
+        } catch (err) { setError(err.message) } finally { setBusy('') }
+      }
+      async function remove(name) {
+        if (!window.confirm(t.deleteConfirm)) return
+        setError('')
+        try {
+          await api(`/session/${encodeURIComponent(sessionId)}/project-mcp/servers/${encoded(name)}`, {
+            method: 'DELETE', body: { expectedRevision: data?.revision || '' },
+          })
+          await refresh()
+        } catch (err) { setError(err.message) }
+      }
+      async function revoke(name) {
+        if (!window.confirm(t.authRevokeConfirm)) return
+        setError('')
+        try {
+          await api(`/session/${encodeURIComponent(sessionId)}/project-mcp/revoke/${encoded(name)}`, { method: 'POST' })
+          await refresh()
+        } catch (err) { setError(err.message) }
+      }
+      const done = async () => { await refresh() }
+      return h('section', { className: 'ci-card ci-project', 'aria-labelledby': 'ci-project-mcp' },
+        h('div', { className: 'ci-card-head' },
+          h('div', null, h('h2', { id: 'ci-project-mcp' }, t.projectMcp), h('p', { className: 'ci-note' }, t.projectMcpSub)),
+          h('button', { type: 'button', className: 'ci-btn ci-btn-primary', onClick: add }, `＋ ${t.addServer}`)),
+        error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
+        data?.fileError ? h('p', { className: 'ci-error', role: 'alert' }, data.fileError) : null,
+        servers.length === 0 ? h('p', { className: 'ci-empty' }, allServers.length ? t.noMatches : t.empty)
+          : h('ul', { className: 'ci-card-grid ci-project-grid' }, servers.map(server => {
+            const tools = inventory.find(item => item.name === server.name)?.tools || []
+            return h('li', { key: server.name, className: 'ci-item-card ci-project-row' },
+              h('div', { className: 'ci-item-head' },
+                h('span', { className: 'ci-item-title', title: server.name }, server.name),
+                h(Badge, { code: server.status.code, t })),
+              server.error ? h('span', { className: 'ci-item-detail' }, server.error) : null,
+              h('span', { className: 'ci-item-source' }, t.srcMcpProject),
+              tools.length ? h(ToolDisclosure, { tools, t }) : null,
+              h('div', { className: 'ci-row-actions' },
+                server.authorized && server.status.code === 'pending-auth'
+                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-primary ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
+                  : null,
+                server.valid && !server.authorized
+                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
+                  : null,
+                server.valid
+                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: busy === `toggle:${server.name}`, onClick: () => toggle(server) }, server.enabled ? t.disable : t.enable)
+                  : null,
+                h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: busy === `edit:${server.name}`, onClick: () => edit(server.name) }, t.edit),
+                server.authorized
+                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => revoke(server.name) }, t.revoke)
+                  : null,
+                h('button', { type: 'button', className: 'ci-btn ci-btn-small ci-btn-danger', onClick: () => remove(server.name) }, t.delete)))
+          })),
+        !data ? h('p', { className: 'ci-empty' }, t.loading) : null,
+        editor ? h(ServerEditor, { sessionId, initial: editor, t, onClose: () => setEditor(null), onDone: done }) : null,
+        authName ? h(AuthDialog, { sessionId, name: authName, t, onClose: () => setAuthName(null), onDone: done }) : null)
+    }
+
+    const CSS = `
+.ci-page{position:relative;z-index:1;box-sizing:border-box;height:100%;min-height:0;overflow:auto;padding:24px 28px 48px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
+.ci-inner{max-width:1080px;margin:0 auto}
+.ci-header{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;margin-bottom:20px}
+.ci-header h1{font-size:22px;line-height:1.25;margin:0 0 6px;font-weight:650}
+.ci-toolbar{display:flex;gap:8px;flex-wrap:wrap;flex-shrink:0}
+.ci-btn{font:inherit;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-2);border:1px solid var(--dsw-alias-border-l1);border-radius:8px;padding:6px 12px;cursor:pointer;white-space:nowrap}
+.ci-btn:hover{border-color:var(--dsw-alias-border-l2)}.ci-btn:focus-visible,.ci-input:focus-visible,.ci-tab:focus-visible,.ci-icon-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
+.ci-btn:disabled{opacity:.55;cursor:not-allowed}
+.ci-btn-primary{background:var(--dsw-alias-brand-primary);border-color:var(--dsw-alias-brand-primary);color:var(--dsw-alias-bg-base)}
+.ci-btn-danger{color:var(--dsw-alias-state-error-primary)}
+.ci-btn-small{padding:3px 9px;font-size:12px}
+.ci-icon-btn{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:24px;line-height:1;cursor:pointer;padding:4px 8px;border-radius:6px}
+.ci-card{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l2);border-radius:12px;padding:14px 16px}
+.ci-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:6px}
+.ci-card-head h2{font-size:15px;margin:0;font-weight:650}
+.ci-count{font-variant-numeric:tabular-nums;font-size:12px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:1px 8px;flex-shrink:0}
+.ci-note{font-size:12px;color:var(--dsw-alias-label-secondary);margin:0 0 8px;max-width:90ch}
+.ci-inventory{min-width:0}
+.ci-kind-panel{min-width:0}
+.ci-kind-header{display:flex;align-items:flex-end;flex-wrap:wrap;gap:0 12px;min-width:0;border-bottom:1px solid var(--dsw-alias-border-l1);margin-bottom:10px}
+.ci-kind-tabs{display:flex;flex-wrap:wrap;gap:0 2px;overflow:visible;margin-bottom:-1px}
+.ci-kind-tab{display:inline-flex;align-items:center;gap:6px;font:inherit;font-size:13px;line-height:1.35;background:transparent;color:var(--dsw-alias-label-secondary);border:0;border-bottom:2px solid transparent;border-radius:7px 7px 0 0;padding:8px 10px;cursor:pointer;white-space:nowrap}
+.ci-kind-tab:hover{color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1)}
+.ci-kind-tab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px}
+.ci-kind-tab-active{color:var(--dsw-alias-label-primary);border-bottom-color:var(--dsw-alias-brand-primary);font-weight:600}
+.ci-kind-count{font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:0 6px;line-height:18px;font-weight:400}
+.ci-kind-tab-active .ci-kind-count{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
+.ci-subtabs{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;margin-bottom:10px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:9px}
+.ci-subtab{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:12px;line-height:1.3;border:0;border-radius:7px;padding:4px 9px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap}
+.ci-subtab:hover{color:var(--dsw-alias-label-primary)}
+.ci-subtab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.ci-subtab-active{background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font-weight:600;box-shadow:0 0 0 1px var(--dsw-alias-border-l1)}
+.ci-subcount{font-size:11px;line-height:17px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-weight:400}
+.ci-subtab-active .ci-subcount{color:var(--dsw-alias-label-primary)}
+.ci-search{display:flex;align-items:center;gap:8px;min-width:0;margin-bottom:10px;padding:6px 10px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:10px}
+.ci-search:focus-within{border-color:var(--dsw-alias-brand-primary)}
+.ci-search-icon{display:inline-flex;color:var(--dsw-alias-label-secondary);flex-shrink:0}
+.ci-search-input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:1.4;padding:2px 0}
+.ci-search-input::placeholder{color:var(--dsw-alias-label-secondary)}
+.ci-search-input::-webkit-search-cancel-button{display:none}
+.ci-search-count{font-size:11px;color:var(--dsw-alias-label-secondary);font-variant-numeric:tabular-nums;flex-shrink:0}
+.ci-search-clear{border:0;background:transparent;color:var(--dsw-alias-label-secondary);font-size:18px;line-height:1;padding:0 3px;cursor:pointer;flex-shrink:0}
+.ci-search-clear:hover{color:var(--dsw-alias-label-primary)}
+.ci-search-clear:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px;border-radius:4px}
+.ci-kind-header .ci-search{flex:0 1 250px;width:250px;min-width:160px;max-width:100%;margin:0 0 5px auto;padding:4px 8px}
+.ci-tab-panel{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:12px 14px;min-width:0}
+.ci-tab-panel.ci-custom-panel{background:transparent;border:0;padding:0}
+.ci-card-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;align-items:start}
+.ci-item-card{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;min-width:0;height:94px;overflow:hidden;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
+.ci-item-card:has(.ci-tool-disclosure .ci-tools){grid-column:1/-1;height:auto;min-height:0;overflow:visible}
+.ci-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
+.ci-item-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:13px;font-weight:600;line-height:1.3;min-height:calc(1.3em * 2);min-width:0;flex:1;overflow-wrap:anywhere;word-break:break-word}
+.ci-item-detail{display:block;font-size:11px;color:var(--dsw-alias-label-secondary);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ci-item-source{display:block;font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-top:auto}
+.ci-item-card .ci-badge{font-size:11px;padding:1px 7px;flex-shrink:0}
+.ci-tool-disclosure{display:flex;flex-direction:column;align-items:flex-start;min-width:0;width:100%}
+.ci-collapse-btn{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);background:transparent;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:1px 6px;cursor:pointer}
+.ci-collapse-btn:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
+.ci-collapse-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
+.ci-caret{display:inline-block;font-size:10px;line-height:1;transition:transform .12s ease}
+.ci-caret-open{transform:rotate(90deg)}
+.ci-tool-disclosure .ci-tools{width:100%;margin-top:5px}
+.ci-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2)}
+.ci-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
+.ci-badge.ci-ok{color:var(--dsw-alias-state-success-primary)}.ci-badge.ci-warn{color:var(--dsw-alias-state-warn-primary)}.ci-badge.ci-error{color:var(--dsw-alias-state-error-primary)}.ci-badge.ci-neutral{color:var(--dsw-alias-state-idle-primary)}
+.ci-empty,.ci-muted{color:var(--dsw-alias-label-secondary);font-size:13px;margin:6px 0 0}
+.ci-error{color:var(--dsw-alias-state-error-primary);font-size:13px;margin:6px 0}
+.ci-warning{color:var(--dsw-alias-state-warn-primary);font-size:12px;margin:0 0 6px}
+.ci-details>summary{cursor:pointer;list-style:none}
+.ci-details>summary::-webkit-details-marker{display:none}
+.ci-details>summary .ci-item-head{padding-right:2px}
+.ci-details>summary .ci-item-title:before{content:'▸';display:inline-block;margin-right:5px;color:var(--dsw-alias-label-secondary);transition:transform .12s ease}
+.ci-details[open]>summary .ci-item-title:before{transform:rotate(90deg)}
+.ci-tools{list-style:none;margin:2px 0 0;padding:8px 4px 2px 0;border-top:1px solid var(--dsw-alias-border-l1);max-height:240px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;display:grid;grid-template-columns:repeat(auto-fill,minmax(132px,1fr));gap:6px;align-content:start}
+.ci-tools:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px;border-radius:4px}
+.ci-tool{min-width:0;padding:3px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);font-size:12px;line-height:1.4}
+.ci-tool-name{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-project{margin-bottom:16px}
+.ci-custom-panel{min-width:0}
+.ci-project-grid{margin-top:10px}
+.ci-project-row{gap:6px}
+.ci-project-row{height:auto;min-height:0;overflow:visible}
+.ci-project-row .ci-item-title{min-height:0}
+.ci-project-row .ci-item-source{margin-top:0}
+.ci-row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:2px}
+.ci-dialog{box-sizing:border-box;width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 48px);margin:auto;padding:0;border:0;border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 24px 70px rgba(0,0,0,.28));overflow:hidden}
+.ci-dialog[open]{display:flex;flex-direction:column}
+.ci-dialog-fixed{height:min(664px,calc(100vh - 48px))}
+.ci-dialog::backdrop{background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.3));backdrop-filter:var(--dsw-mask-blur,blur(4px))}
+.ci-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;padding:18px 20px 8px 24px}
+.ci-dialog-head h2{font-size:16px;line-height:24px;margin:0;font-weight:500}
+.ci-dialog-body{flex:1 1 auto;min-height:0;padding:4px 24px 20px;overflow-y:auto}
+.ci-dialog-fixed .ci-dialog-body{display:flex;flex-direction:column}
+.ci-dialog-fixed .ci-form{display:flex;flex-direction:column;flex:1 0 auto;min-height:0}
+.ci-dialog-fixed .ci-form>*{flex-shrink:0}
+.ci-dialog-fixed .ci-form>.ci-json-field{flex:1 1 auto;min-height:0;display:flex;flex-direction:column}
+.ci-dialog-fixed .ci-form>.ci-dialog-actions{margin-top:auto;padding-top:16px}
+.ci-dialog-lead{font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);margin:0 0 12px}
+.ci-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.ci-dialog .ci-icon-btn{display:inline-flex;align-items:center;justify-content:center;flex:none;width:28px;height:28px;padding:0;border-radius:var(--dsw-radius-sm,6px);font-size:20px;line-height:1;color:var(--dsw-alias-label-secondary)}
+.ci-dialog .ci-icon-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.ci-dialog .ci-btn{box-sizing:border-box;height:32px;padding:0 12px;border:0;border-radius:var(--dsw-radius-md,8px);background:transparent;box-shadow:inset 0 0 0 .5px var(--dsw-alias-border-l3);font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary)}
+.ci-dialog .ci-btn:hover{background:var(--dsw-alias-interactive-bg-hover)}
+.ci-dialog .ci-btn-primary{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-bg-base));box-shadow:none}
+.ci-dialog .ci-btn-primary:hover{background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary))}
+.ci-dialog .ci-btn-small{height:28px;padding:0 10px;border-radius:var(--dsw-radius-sm,6px);font-size:12px}
+.ci-summary{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:13px}
+.ci-summary-row{display:contents}.ci-summary dt{color:var(--dsw-alias-label-secondary)}.ci-summary dd{margin:0;overflow-wrap:anywhere}
+.ci-tabs{display:flex;gap:4px;border-bottom:.5px solid var(--dsw-alias-border-l2);margin-bottom:10px}
+.ci-tab{font:inherit;background:transparent;color:var(--dsw-alias-label-secondary);border:0;border-bottom:2px solid transparent;padding:4px 10px;cursor:pointer;margin-bottom:-1px}
+.ci-tab-active{color:var(--dsw-alias-label-primary);border-bottom-color:var(--dsw-alias-brand-primary)}
+.ci-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px}
+.ci-field{display:flex;flex-direction:column;gap:3px;min-width:0}.ci-field-full{grid-column:1/-1}
+.ci-label{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary)}
+.ci-input{font:inherit;font-size:14px;line-height:22px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md,8px);padding:0 8px;width:100%;height:32px;box-sizing:border-box;min-width:0}
+.ci-input:focus-visible{outline:none;border-color:var(--dsw-alias-state-business-primary,var(--dsw-alias-brand-primary))}
+.ci-input:disabled{opacity:.55}.ci-textarea{height:auto;min-height:56px;padding:5px 8px;line-height:1.45;resize:vertical}
+.ci-json{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-size:12px;line-height:1.5;min-height:200px;white-space:pre}
+.ci-dialog-fixed .ci-json-field .ci-json{flex:1 1 auto;min-height:160px;height:auto}
+.ci-check{flex-direction:row;align-items:center;gap:6px;align-self:end;min-height:32px}.ci-check input{accent-color:var(--dsw-alias-brand-primary)}
+.ci-kv-list{display:flex;flex-direction:column;gap:4px}.ci-kv-row{display:grid;grid-template-columns:1fr 1fr auto;gap:6px}
+.ci-hint{font-size:12px;line-height:18px;color:var(--dsw-alias-label-secondary);margin:0}
+@media (max-width:720px){.ci-page{padding:16px}.ci-card-grid{grid-template-columns:1fr}.ci-form-grid{grid-template-columns:1fr}.ci-kv-row{grid-template-columns:1fr}.ci-header{flex-direction:column}.ci-card-head{flex-direction:column}}
+`
+
+    function LoadingState({ t, error, onRetry, data }) {
+      if (error && !data) return h('div', { className: 'ci-card' }, h('p', { className: 'ci-error', role: 'alert' }, `${t.error}：${error}`), h('button', { type: 'button', className: 'ci-btn', onClick: onRetry }, t.retry))
+      if (!data) return h('p', { className: 'ci-empty', role: 'status' }, t.loading)
+      return null
+    }
+
+    function PageHeader({ title, t, onRefresh }) {
+      return h('header', { className: 'ci-header' },
+        h('div', null, h('h1', null, title)),
+        h('div', { className: 'ci-toolbar' }, h('button', { type: 'button', className: 'ci-btn', onClick: onRefresh }, t.refresh)))
+    }
+
+    function GlobalPage({ ctx }) {
+      const lang = useLocale(ctx)
+      const t = STR[lang]
+      const { data, error, refresh } = useSnapshot('/global')
+      return h('div', { className: 'ci-page' },
+        h('style', null, CSS),
+        h('div', { className: 'ci-inner' },
+          h(PageHeader, { title: t.globalTitle, t, onRefresh: () => refresh() }),
+          error && data ? h('p', { className: 'ci-error', role: 'alert' }, `${t.error}：${error}`) : null,
+          h(LoadingState, { t, error, onRetry: () => refresh(), data }),
+          data ? h(InventoryTabs, { snapshot: data, t }) : null))
+    }
+
+    function SessionPage({ ctx, sessionId }) {
+      const lang = useLocale(ctx)
+      const t = STR[lang]
+      const { data, error, refresh } = useSnapshot(`/session/${encodeURIComponent(sessionId)}`)
+      return h('div', { className: 'ci-page' },
+        h('style', null, CSS),
+        h('div', { className: 'ci-inner' },
+        h(PageHeader, { title: t.sessionTitle, t, onRefresh: () => refresh() }),
+          error && data ? h('p', { className: 'ci-error', role: 'alert' }, `${t.error}：${error}`) : null,
+          h(LoadingState, { t, error, onRetry: () => refresh(), data }),
+          data ? h(React.Fragment, null,
+            h('p', { className: 'ci-note' }, `${t.cwd}：${data.cwd}`),
+            data.agentLive === false ? h('p', { className: 'ci-warning' }, t.noAgent) : null,
+            h(InventoryTabs, {
+              snapshot: data,
+              t,
+              renderProject: ({ items, query }) => h(ProjectMcpCard, {
+                sessionId, data: data.projectMcp, t, refresh, inventory: items, query,
+              }),
+            })) : null))
+    }
+
+    function SidebarIcon({ size = 20 }) {
+      return h('svg', {
+        width: size, height: size, viewBox: '0 0 24 24', fill: 'none',
+        stroke: 'currentColor', strokeWidth: 1.7, strokeLinecap: 'round', strokeLinejoin: 'round',
+        'aria-hidden': true, style: { display: 'block' },
+      },
+      h('path', { d: 'M3.8 6.5l1.7 1.7 3.2-3.5' }),
+      h('path', { d: 'M11.5 6.5h8.7' }),
+      h('path', { d: 'M3.8 12.5l1.7 1.7 3.2-3.5' }),
+      h('path', { d: 'M11.5 12.5h8.7' }),
+      h('path', { d: 'M3.8 18.5l1.7 1.7 3.2-3.5' }),
+      h('path', { d: 'M11.5 18.5h8.7' }))
+    }
+
+    const plugin = {
+      inject: ['slots', 'locale'],
+      apply(ctx) {
+        const label = () => {
+          let active = 'en'
+          try { active = ctx.locale.getSnapshot()?.active } catch {}
+          return String(active || '').toLowerCase().startsWith('zh') ? ENTRY_LABEL.zh : ENTRY_LABEL.en
+        }
+        ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
+          name: 'sidebar.panellist', id: PLUGIN_ID, order: 5, label,
+        }, SidebarIcon))
+        ctx.slots.inject('main', () => ctx.slots.register({
+          name: 'main', key: PLUGIN_ID,
+        }, props => h(GlobalPage, { ctx })))
+        ctx.slots.inject('conversation.view', () => ctx.slots.register({
+          name: 'conversation.view', id: PLUGIN_ID, order: 20, label,
+          inject: sessionId => ({ sessionId }),
+        }, props => h(SessionPage, { ctx, sessionId: props.sessionId })))
+      },
+    }
+    return plugin
+  },
+})
