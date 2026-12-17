@@ -1,14 +1,40 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
-import { atomicWriteJson, isRecord, normalizeForCompare, pluginConfigPath } from './util.js'
+import { atomicWriteJson, isRecord, isSkillName, normalizeForCompare, pluginConfigPath } from './util.js'
 
-const EMPTY_CONFIG = { version: 1, approvals: [] }
+const EMPTY_CONFIG = { version: 1, approvals: [], disabledSkills: [], projectDisabledSkills: {} }
+
+function normalizeDisabledSkills(value) {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.some(name => typeof name !== 'string' || !isSkillName(name))) {
+    throw new Error('插件配置文件中的 disabledSkills 格式无效。')
+  }
+  return [...new Set(value)].sort()
+}
+
+function normalizeProjectDisabledSkills(value) {
+  if (value === undefined) return {}
+  if (!isRecord(value)) throw new Error('插件配置文件中的 projectDisabledSkills 格式无效。')
+  const normalized = {}
+  for (const [root, names] of Object.entries(value)) {
+    if (typeof root !== 'string' || !root.trim()) {
+      throw new Error('插件配置文件中的项目路径无效。')
+    }
+    if (!Array.isArray(names) || names.some(name => typeof name !== 'string' || !isSkillName(name))) {
+      throw new Error('插件配置文件中的项目停用 Skill 格式无效。')
+    }
+    const key = normalizeForCompare(root)
+    const merged = new Set([...(normalized[key] || []), ...names])
+    if (merged.size) normalized[key] = [...merged].sort()
+  }
+  return normalized
+}
 
 function sameKey(record, projectRoot, serverName) {
   return normalizeForCompare(record.projectRoot) === normalizeForCompare(projectRoot) && record.serverName === serverName
 }
 
-/** The plugin's only settings file: versioned MCP approvals, stored inside the active profile. */
+/** The plugin's single settings file: MCP approvals and global/project skill switches. */
 export class TrustStore {
   constructor(file) {
     this.file = file || pluginConfigPath()
@@ -27,7 +53,12 @@ export class TrustStore {
     if (!isRecord(parsed) || parsed.version !== 1 || !Array.isArray(parsed.approvals)) {
       throw new Error(`插件配置文件格式无效：${this.file}`)
     }
-    return parsed
+    return {
+      version: 1,
+      approvals: parsed.approvals,
+      disabledSkills: normalizeDisabledSkills(parsed.disabledSkills),
+      projectDisabledSkills: normalizeProjectDisabledSkills(parsed.projectDisabledSkills),
+    }
   }
 
   async isApproved(projectRoot, serverName, fingerprint) {
@@ -55,6 +86,40 @@ export class TrustStore {
 
   async removeServer(projectRoot, serverName) {
     return this.revoke(projectRoot, serverName)
+  }
+
+  async disabledSkills() {
+    return (await this.read()).disabledSkills
+  }
+
+  async setSkillEnabled(name, enabled) {
+    if (!isSkillName(name)) throw new Error('Skill 名称无效。')
+    return this.mutate(config => {
+      const disabled = new Set(config.disabledSkills || [])
+      if (enabled) disabled.delete(name)
+      else disabled.add(name)
+      config.disabledSkills = [...disabled].sort()
+    })
+  }
+
+  async projectDisabledSkills(projectRoot) {
+    const config = await this.read()
+    return [...(config.projectDisabledSkills[normalizeForCompare(projectRoot)] || [])]
+  }
+
+  async setProjectSkillEnabled(projectRoot, name, enabled) {
+    if (!isSkillName(name)) throw new Error('Skill 名称无效。')
+    if (typeof projectRoot !== 'string' || !projectRoot.trim()) throw new Error('项目路径无效。')
+    const key = normalizeForCompare(projectRoot)
+    return this.mutate(config => {
+      const projects = { ...(config.projectDisabledSkills || {}) }
+      const disabled = new Set(projects[key] || [])
+      if (enabled) disabled.delete(name)
+      else disabled.add(name)
+      if (disabled.size) projects[key] = [...disabled].sort()
+      else delete projects[key]
+      config.projectDisabledSkills = projects
+    })
   }
 
   mutate(fn) {

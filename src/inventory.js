@@ -114,11 +114,17 @@ function classifyTools(tools, status = 'registered') {
   return { builtin, plugin }
 }
 
-function skillsFromSnapshot(snapshot, { modelSurfaceAvailable = true } = {}) {
+function skillsFromSnapshot(snapshot, {
+  modelSurfaceAvailable = true,
+  globalDisabled = new Set(),
+  projectDisabled = new Set(),
+} = {}) {
   return [...(snapshot?.skills ?? [])].map(skill => {
     const modelInvocable = skill.invocation?.modelInvocable !== false
     const project = String(skill.source ?? '').startsWith('project')
     const provider = String(skill.provider ?? '')
+    const globallyDisabled = globalDisabled.has(skill.name)
+    const disabled = globallyDisabled || (project && projectDisabled.has(skill.name))
     let source = skill.path ? skillDirectorySource(skill.path) : ''
     if (!source) {
       source = provider && provider !== 'runtime'
@@ -126,14 +132,18 @@ function skillsFromSnapshot(snapshot, { modelSurfaceAvailable = true } = {}) {
         : RUNTIME_SKILL_OWNERS[skill.name] || (provider === 'runtime' ? 'DSH' : String(skill.source ?? ''))
     }
     let status = 'active'
-    if (!modelInvocable) status = 'user-only'
+    if (disabled) status = 'disabled'
+    else if (!modelInvocable) status = 'user-only'
     else if (!modelSurfaceAvailable) status = 'not-injected'
     return {
       name: skill.name,
       status,
-      statusDetail: snapshot?.complete === false ? 'incomplete' : '',
+      statusDetail: disabled ? '' : (snapshot?.complete === false ? 'incomplete' : ''),
       sourceKind: project ? 'skill-project' : 'skill-global',
       source,
+      enabled: !disabled,
+      globallyDisabled,
+      toggleScope: project ? 'project' : 'global',
     }
   }).sort((a, b) => a.name.localeCompare(b.name))
 }
@@ -214,23 +224,25 @@ function globalMcpItems(ctx, allTools) {
   return items.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export async function buildGlobalInventory(ctx) {
+export async function buildGlobalInventory(ctx, skillAccess) {
   const tools = hostTools(ctx)
   const grouped = classifyTools(tools)
+  const globalDisabled = new Set(skillAccess ? await skillAccess.globalDisabled() : [])
+  const takeSkillSnapshot = options => skillAccess ? skillAccess.rawSnapshot(options) : ctx.get('skills').snapshot(options)
   // Use a neutral, non-project cwd. Live Agent scopes are included because some
   // shipped presets mount the filesystem provider in the agent layer; its user
   // roots are still global. Never include project-sourced skills in this view.
   const skillCwd = path.join(os.tmpdir(), 'dsh-capability-inventory-no-project')
   const snapshots = []
   try {
-    snapshots.push(await ctx.get('skills').snapshot({ cwd: skillCwd }))
+    snapshots.push(await takeSkillSnapshot({ cwd: skillCwd }))
   } catch {}
   let complete = true
   for (const agent of (() => {
     try { return ctx.get('agents')?.list?.() ?? [] } catch { return [] }
   })()) {
     try {
-      const snapshot = await ctx.get('skills').snapshot({ cwd: skillCwd, scope: agent })
+      const snapshot = await takeSkillSnapshot({ cwd: skillCwd, scope: agent })
       snapshots.push(snapshot)
       if (snapshot?.complete === false) complete = false
     } catch {}
@@ -243,7 +255,7 @@ export async function buildGlobalInventory(ctx) {
       if (!winners.has(skill.name)) winners.set(skill.name, skill)
     }
   }
-  const globalSkills = skillsFromSnapshot({ skills: [...winners.values()], complete })
+  const globalSkills = skillsFromSnapshot({ skills: [...winners.values()], complete }, { globalDisabled })
   const groups = [
     { id: 'tools-builtin', items: grouped.builtin },
     { id: 'tools-plugin', items: grouped.plugin },
@@ -363,7 +375,7 @@ function runtimeItems(events) {
   }))
 }
 
-export async function buildSessionInventory(ctx, manager, sessionId) {
+export async function buildSessionInventory(ctx, manager, sessionId, skillAccess) {
   let log
   try {
     log = await resolveSessionLog(ctx, sessionId)
@@ -398,10 +410,16 @@ export async function buildSessionInventory(ctx, manager, sessionId) {
       }
       const hostRef = ctx.get('workingDirectory')?.host?.(agent.session)
       if (hostRef?.cwd) workspace.host = hostRef.id
-      skillSnapshot = await ctx.get('skills').snapshot(workspace)
+      skillSnapshot = skillAccess ? await skillAccess.rawSnapshot(workspace) : await ctx.get('skills').snapshot(workspace)
     } catch {}
   }
-  const skills = skillsFromSnapshot(skillSnapshot, { modelSurfaceAvailable: actualNames.has('skill') })
+  const globalDisabled = new Set(skillAccess ? await skillAccess.globalDisabled() : [])
+  const projectSettings = skillAccess ? await skillAccess.projectSettings(root) : { disabled: [], error: '' }
+  const skills = skillsFromSnapshot(skillSnapshot, {
+    modelSurfaceAvailable: actualNames.has('skill'),
+    globalDisabled,
+    projectDisabled: new Set(projectSettings.disabled),
+  })
 
   const mcp = []
   for (const server of managedServers(ctx)) {
@@ -481,6 +499,7 @@ export async function buildSessionInventory(ctx, manager, sessionId) {
     cwd,
     projectRoot: root,
     agentLive: Boolean(agent),
+    skillSettingsError: projectSettings.error || '',
     groups,
     projectMcp,
   }

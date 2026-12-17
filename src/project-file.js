@@ -39,7 +39,8 @@ export function validateServerEntry(ctx, name, entry) {
   const config = { ...entry }
   delete config.enabled
   if (config.transport !== 'stdio' && config.transport !== 'streamable-http') {
-    return { ok: false, error: 'transport 必须是 "stdio" 或 "streamable-http"。' }
+    const actual = config.transport === undefined ? '未设置' : JSON.stringify(config.transport)
+    return { ok: false, error: `transport 必须是 "stdio" 或 "streamable-http"（当前为 ${actual}）。` }
   }
   if (config.transport === 'stdio') {
     if (typeof config.command !== 'string' || !config.command.trim()) {
@@ -67,7 +68,7 @@ export function validateServerEntry(ctx, name, entry) {
     }
   }
   if (config.toolLoading !== undefined && config.toolLoading !== 'eager' && config.toolLoading !== 'on-demand') {
-    return { ok: false, error: 'toolLoading 必须是 "eager" 或 "on-demand"。' }
+    return { ok: false, error: `toolLoading 必须是 "eager" 或 "on-demand"（当前为 ${JSON.stringify(config.toolLoading)}）。` }
   }
   const validator = ctx?.get?.('mcpClientHost')?.validate
   if (validator) {

@@ -1,8 +1,10 @@
 import { TrustStore } from './src/trust.js'
 import { ProjectMcpManager } from './src/project-manager.js'
+import { SkillAccess } from './src/skill-settings.js'
+import { GlobalMcpManager } from './src/global-mcp.js'
 import { buildGlobalInventory, buildSessionInventory } from './src/inventory.js'
-import { readRawEntryForEdit, publicConfigSummary } from './src/project-file.js'
-import { errorMessage, pluginConfigPath, projectRootFor } from './src/util.js'
+import { publicConfigSummary } from './src/project-file.js'
+import { errorMessage, isSkillName, pluginConfigPath, projectRootFor } from './src/util.js'
 
 export const name = 'capability-inventory'
 export const inject = ['webServer']
@@ -65,10 +67,14 @@ async function resolveProject(ctx, sessionId) {
   return projectRootFor(await sessionCwd(ctx, sessionId))
 }
 
-/** Host half: read-only inventories plus the plugin-owned project MCP control plane. */
+/** Host half: inventories, MCP management for global and project scopes, and skill switches. */
 export async function apply(ctx) {
   const trustStore = new TrustStore(pluginConfigPath(ctx))
   const manager = new ProjectMcpManager(ctx, { trustStore, notify: () => {} })
+  const globalMcp = new GlobalMcpManager(ctx)
+  const skillAccess = new SkillAccess(ctx, trustStore)
+  skillAccess.install()
+  ctx.effect(() => () => skillAccess.dispose(), 'capability-inventory.skills')
   manager.attach()
   ctx.effect(() => () => manager.dispose(), 'capability-inventory.lifecycle')
 
@@ -89,12 +95,39 @@ export async function apply(ctx) {
       const method = req.method || 'GET'
 
       if (method === 'GET' && parts.length === 1 && parts[0] === 'global') {
-        return sendJson(res, 200, { ok: true, data: await buildGlobalInventory(ctx) })
+        const data = await buildGlobalInventory(ctx, skillAccess)
+        data.globalMcp = await globalMcp.snapshot()
+        return sendJson(res, 200, { ok: true, data })
+      }
+      if (method === 'POST' && parts.length === 2 && parts[0] === 'skills' && parts[1] === 'global') {
+        const body = await readBody(req)
+        if (!isSkillName(body.name)) return fail(res, 400, 'INVALID_SKILL_NAME', 'Skill 名称无效。')
+        if (typeof body.enabled !== 'boolean') return fail(res, 400, 'INVALID_REQUEST', 'enabled 必须是布尔值。')
+        await skillAccess.setGlobalSkillEnabled(body.name, body.enabled)
+        return sendJson(res, 200, { ok: true, data: { name: body.name, enabled: body.enabled } })
       }
       if (method === 'GET' && parts.length === 2 && parts[0] === 'session') {
         const sessionId = parts[1]
-        const data = await buildSessionInventory(ctx, manager, sessionId)
+        const data = await buildSessionInventory(ctx, manager, sessionId, skillAccess)
+        data.globalMcp = await globalMcp.snapshot()
         return sendJson(res, 200, { ok: true, data })
+      }
+      if (parts[0] === 'global-mcp' && parts.length >= 2) {
+        const action = parts[1]
+        if (method === 'GET' && action === 'edit' && parts.length === 3) {
+          const data = await globalMcp.rawEntryForEdit(parts[2])
+          return sendJson(res, 200, { ok: true, data: { name: parts[2], ...data } })
+        }
+        if (method === 'PUT' && action === 'servers' && parts.length === 3) {
+          const body = await readBody(req)
+          const snapshot = await globalMcp.putServer(parts[2], body.entry, body.expectedRevision)
+          return sendJson(res, 200, { ok: true, data: { snapshot } })
+        }
+        if (method === 'DELETE' && action === 'servers' && parts.length === 3) {
+          const body = await readBody(req)
+          const snapshot = await globalMcp.deleteServer(parts[2], body.expectedRevision ?? url.searchParams.get('revision') ?? undefined)
+          return sendJson(res, 200, { ok: true, data: { snapshot } })
+        }
       }
       if (parts.length >= 3 && parts[0] === 'session') {
         const sessionId = parts[1]
@@ -102,8 +135,24 @@ export async function apply(ctx) {
         manager.ensureProject(root)
         await manager.refreshProject(root).catch(() => {})
         const rest = parts.slice(2)
+        if (method === 'POST' && rest[0] === 'skills' && rest[1] === 'project' && rest.length === 2) {
+          const body = await readBody(req)
+          if (!isSkillName(body.name)) return fail(res, 400, 'INVALID_SKILL_NAME', 'Skill 名称无效。')
+          if (typeof body.enabled !== 'boolean') return fail(res, 400, 'INVALID_REQUEST', 'enabled 必须是布尔值。')
+          await skillAccess.setProjectSkillEnabled(root, body.name, body.enabled)
+          return sendJson(res, 200, { ok: true, data: { name: body.name, enabled: body.enabled } })
+        }
         if (rest[0] === 'project-mcp' && rest.length >= 2) {
           const action = rest[1]
+          if (method === 'GET' && action === 'copy-targets' && rest.length === 3) {
+            const data = await manager.copyTargets(root, rest[2])
+            return sendJson(res, 200, { ok: true, data })
+          }
+          if (method === 'POST' && action === 'copy' && rest.length === 2) {
+            const body = await readBody(req)
+            const copied = await manager.copyServer(root, body.name, body.targets)
+            return sendJson(res, 200, { ok: true, data: copied })
+          }
           if (method === 'GET' && action === 'summary' && rest.length === 3) {
             const serverName = rest[2]
             const project = manager.projectState(root)
@@ -113,8 +162,8 @@ export async function apply(ctx) {
             return sendJson(res, 200, { ok: true, data: { name: serverName, summary } })
           }
           if (method === 'GET' && action === 'edit' && rest.length === 3) {
-            const data = await readRawEntryForEdit(root, rest[2]).catch(error => {
-              throw Object.assign(error, { status: 404 })
+            const data = await manager.rawEntryForEdit(root, rest[2]).catch(error => {
+              throw Object.assign(error, { status: error.status || 404 })
             })
             return sendJson(res, 200, { ok: true, data: { name: rest[2], ...data } })
           }

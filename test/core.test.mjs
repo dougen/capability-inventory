@@ -1,10 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fingerprintConfig, projectRootFor, stableStringify } from '../src/util.js'
 import { TrustStore } from '../src/trust.js'
+import { SkillAccess } from '../src/skill-settings.js'
+import { GlobalMcpManager } from '../src/global-mcp.js'
 import {
   deleteProjectServer,
   putProjectServer,
@@ -99,4 +102,176 @@ test('per-entry validation rejects invalid names, transports and malformed heade
   assert.equal(validateServerEntry(ctx, 'ok', { transport: 'stdio', command: 'node', enabled: 'yes' }).ok, false)
   assert.equal(validateServerEntry(ctx, 'ok', { transport: 'streamable-http', url: 'http://x', headers: { a: 1 } }).ok, false)
   assert.equal(validateServerEntry(ctx, 'ok', { transport: 'stdio', command: 'node', args: ['a'] }).ok, true)
+})
+
+test('global skill settings persist in the profile store and keep existing approvals', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-skill-store-'))
+  try {
+    const file = path.join(root, 'data', 'capability-inventory', 'config.json')
+    const store = new TrustStore(file)
+    await store.approve('/project/a', 'one', 'fp1')
+    await store.setSkillEnabled('grilling', false)
+    await store.setSkillEnabled('dsh-doc', false)
+    assert.deepEqual(await store.disabledSkills(), ['dsh-doc', 'grilling'])
+    await store.setSkillEnabled('grilling', true)
+    assert.deepEqual(await store.disabledSkills(), ['dsh-doc'])
+    assert.equal(await store.isApproved('/project/a', 'one', 'fp1'), true)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('project skill settings live in the same profile config file', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-skill-project-'))
+  try {
+    const projectA = path.join(root, 'ProjectA')
+    const projectB = path.join(root, 'ProjectB')
+    const file = path.join(root, 'data', 'capability-inventory', 'config.json')
+    const store = new TrustStore(file)
+    assert.deepEqual(await store.projectDisabledSkills(projectA), [])
+    await store.setProjectSkillEnabled(projectA, 'one-skill', false)
+    await store.setProjectSkillEnabled(projectA, 'another-skill', false)
+    await store.setProjectSkillEnabled(projectB, 'other-skill', false)
+    assert.deepEqual(await store.projectDisabledSkills(projectA), ['another-skill', 'one-skill'])
+    assert.deepEqual(await store.projectDisabledSkills(projectB), ['other-skill'])
+    await store.setProjectSkillEnabled(projectA, 'one-skill', true)
+    assert.deepEqual(await store.projectDisabledSkills(projectA), ['another-skill'])
+    const parsed = JSON.parse(await readFile(file, 'utf8'))
+    assert.equal(parsed.version, 1)
+    assert.equal(Object.keys(parsed.projectDisabledSkills).length, 2)
+    assert.equal(existsSync(path.join(root, '.dsh')), false)
+    await writeFile(file, JSON.stringify({ version: 1, approvals: [], projectDisabledSkills: { [projectA]: ['Not Valid'] } }), 'utf8')
+    await assert.rejects(() => store.read(), /项目停用 Skill 格式无效/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('SkillAccess hides global and project skills from consumers while inventory keeps raw access', async () => {
+  const project = await mkdtemp(path.join(os.tmpdir(), 'capinv-skill-gate-'))
+  const outside = await mkdtemp(path.join(os.tmpdir(), 'capinv-skill-outside-'))
+  try {
+    await mkdir(path.join(project, '.git'))
+    await mkdir(path.join(project, 'sub'), { recursive: true })
+    await mkdir(path.join(outside, '.git'))
+    const skillEntries = [
+      { name: 'global-on', source: 'user-agents', path: path.join(project, 'g', 'global-on', 'SKILL.md') },
+      { name: 'global-off', source: 'user-agents', path: path.join(project, 'g', 'global-off', 'SKILL.md') },
+      { name: 'project-on', source: 'project-agents', path: path.join(project, '.agents', 'skills', 'project-on', 'SKILL.md') },
+      { name: 'project-off', source: 'project-agents', path: path.join(project, '.agents', 'skills', 'project-off', 'SKILL.md') },
+    ]
+    const service = {
+      async snapshot() { return { skills: skillEntries, complete: true } },
+      async list() { return skillEntries },
+      async get(name) { return skillEntries.find(skill => skill.name === name) },
+    }
+    const trustStore = new TrustStore(path.join(project, 'profile-config.json'))
+    await trustStore.setSkillEnabled('global-off', false)
+    await trustStore.setProjectSkillEnabled(project, 'project-off', false)
+    const access = new SkillAccess({
+      get: key => key === 'skills' ? service : undefined,
+      logger: { warn() {} },
+    }, trustStore)
+    assert.equal(access.install(), true)
+    try {
+      const raw = await access.rawSnapshot()
+      assert.equal(raw.skills.length, 4)
+      const inside = await service.snapshot({ cwd: path.join(project, 'sub') })
+      assert.deepEqual(inside.skills.map(skill => skill.name), ['global-on', 'project-on'])
+      const outsideView = await service.snapshot({ cwd: outside })
+      assert.deepEqual(outsideView.skills.map(skill => skill.name), ['global-on', 'project-on', 'project-off'])
+      assert.deepEqual((await service.list({ cwd: project })).map(skill => skill.name), ['global-on', 'project-on'])
+      assert.equal(await service.get('global-off', { cwd: project }), undefined)
+      assert.equal(await service.get('project-off', { cwd: project }), undefined)
+      assert.equal((await service.get('project-off', { cwd: outside })).name, 'project-off')
+    } finally {
+      access.dispose()
+    }
+    assert.equal((await service.snapshot({ cwd: project })).skills.length, 4)
+  } finally {
+    await rm(project, { recursive: true, force: true })
+    await rm(outside, { recursive: true, force: true })
+  }
+})
+
+test('SkillAccess uses unwrapped original methods and cleans up stale wrappers across reloads', async () => {
+  class FakeSkills {
+    async snapshot() { return { skills: [{ name: 'kept' }, { name: 'off' }], complete: true } }
+    async list() { return [{ name: 'kept' }, { name: 'off' }] }
+    async get(name) { return (await this.list()).find(skill => skill.name === name) }
+  }
+  const service = new FakeSkills()
+  // Simulates a wrapper left on the instance by a previous plugin lifetime.
+  service.snapshot = async () => ({ skills: [], complete: true })
+  const proxy = new Proxy(service, {
+    get(target, prop) {
+      if (prop === Symbol.for('cordis.original')) return target
+      const value = Reflect.get(target, prop, target)
+      return typeof value === 'function' ? (...args) => value.apply(target, args) : value
+    },
+  })
+  const trustStore = {
+    disabledSkills: async () => ['off'],
+    setSkillEnabled: async () => {},
+  }
+  const access = new SkillAccess({
+    get: key => key === 'skills' ? proxy : undefined,
+    logger: { warn() {} },
+  }, trustStore)
+  assert.equal(access.install(), true)
+  try {
+    assert.equal((await access.rawSnapshot()).skills.length, 2)
+    assert.deepEqual((await service.snapshot()).skills.map(skill => skill.name), ['kept'])
+  } finally {
+    access.dispose()
+  }
+  assert.equal(Object.hasOwn(service, 'snapshot'), false)
+  assert.equal((await service.snapshot()).skills.length, 2)
+})
+
+test('GlobalMcpManager adds, edits, toggles and deletes through the native settings document', async () => {
+  let revision = 0
+  let servers = {}
+  const settings = {
+    describe() {
+      return [{ ns: 'mcp-manager', revision, value: { servers: structuredClone(servers) } }]
+    },
+    async replace(ns, section, expected) {
+      if (ns !== 'mcp-manager') throw new Error('unexpected namespace')
+      if (expected !== undefined && expected !== revision) {
+        throw Object.assign(new Error('stale revision'), { name: 'SettingsConflictError' })
+      }
+      servers = structuredClone(section.servers)
+      revision += 1
+    },
+  }
+  const ctx = {
+    get(name) {
+      if (name === 'settings') return settings
+      if (name === 'mcpManager') return { list: () => [{ name: 'alpha', status: { state: 'connected', toolCount: 1 } }] }
+      if (name === 'tools') return { getAll: () => [{ name: 'mcp__alpha__one' }] }
+      return undefined
+    },
+  }
+  const manager = new GlobalMcpManager(ctx)
+  const entry = { transport: 'stdio', command: 'node', args: ['server.mjs'], env: {}, enabled: true, toolLoading: 'eager' }
+  assert.deepEqual((await manager.snapshot()).servers, [])
+  const created = await manager.putServer('alpha', entry, 0)
+  assert.equal(created.revision, 1)
+  assert.equal(created.servers[0].name, 'alpha')
+  assert.equal(created.servers[0].status.code, 'connected')
+  assert.deepEqual(created.servers[0].tools, [{ name: 'mcp__alpha__one', status: 'visible' }])
+  const edit = await manager.rawEntryForEdit('alpha')
+  assert.equal(edit.revision, 1)
+  assert.deepEqual(edit.entry, entry)
+  const toggled = await manager.putServer('alpha', { ...edit.entry, enabled: false }, edit.revision)
+  assert.equal(toggled.revision, 2)
+  assert.equal(toggled.servers[0].enabled, false)
+  assert.equal(toggled.servers[0].status.code, 'disabled')
+  await assert.rejects(() => manager.putServer('alpha', entry, 1), /已被其他操作修改/)
+  await assert.rejects(() => manager.putServer('bad', { transport: 'stdio', command: '' }, 2), /非空的 command/)
+  const removed = await manager.deleteServer('alpha', 2)
+  assert.equal(removed.revision, 3)
+  assert.deepEqual(removed.servers, [])
+  await assert.rejects(() => manager.deleteServer('missing', 3), /不存在或不可编辑/)
 })

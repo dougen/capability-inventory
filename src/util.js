@@ -7,6 +7,11 @@ export const PLUGIN_ID = 'capability-inventory'
 export const CONFIG_FILE_NAME = 'MCP_SERVERS_FILE'
 export const PROJECT_MCP_RELATIVE = path.join('.dsh', 'mcp.json')
 export const SERVER_NAME_PATTERN = /^[A-Za-z0-9_-]{1,32}$/
+export const SKILL_NAME_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/
+
+export function isSkillName(name) {
+  return typeof name === 'string' && SKILL_NAME_PATTERN.test(name)
+}
 
 export function profileDir(ctx) {
   return ctx?.get?.('profileContext')?.dir || process.env.DSH_PROFILE_DIR || path.join(os.homedir(), '.dsh')
