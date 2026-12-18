@@ -49,7 +49,7 @@ The project root is the nearest ancestor containing `.git`, or the working direc
 
 Project entries override a global MCP server with the same name for sessions inside that project. Disabling, leaving unauthorized or failing never falls back to the global server silently. Removing the project entry restores the global server. One trusted configuration is shared by all sessions in that project, and its tools and instructions are published only to Agents whose working directory belongs to the project.
 
-Each project MCP card has a **Copy** action. It copies the same configuration to one or more other registered projects, writing each target project’s `.dsh/mcp.json` and authorizing that exact configuration automatically. A target that already has a server with the same name is marked unavailable and is never overwritten; the source project stays unchanged. Live sessions in a target project load the new server when it is copied.
+The project MCP header’s **Copy from existing MCP** action lists the project-level MCP servers configured in other projects and copies the chosen one into the current project. The configuration is written to the current project’s `.dsh/mcp.json` and authorized automatically. A source is unavailable when the current project already has a server with the same name or when the source configuration is invalid; existing configurations are never overwritten, and other projects stay unchanged.
 
 An invalid project server shows only the “Invalid configuration” status on its card; the detailed validation error appears inside its edit dialog.
 
@@ -58,11 +58,12 @@ An invalid project server shows only the “Invalid configuration” status on i
 - Skills: the registry exposes winning candidates. Shadowed or invalid skills dropped by a provider are not listed. The session page reflects the current model-facing skill policy.
 - Skill switches filter later catalogs, loads and direct invocations; catalogs already in session history and bodies already loaded are not rewritten.
 - Tools: built-in versus plugin attribution is name-based; the registry does not expose the owning plugin package. MCP tools are listed under their MCP server.
+- Tool cards have a global switch. Turning a tool off removes it from later model requests’ tool declarations and denies calls, while the card stays listed as Disabled. The reserved `run_code` entry cannot be hidden by a restriction and is blocked by an execution guard instead.
 - On-demand MCP tools are listed when known; the plugin does not start temporary probes just to enumerate names.
-- `AGENTS.md`: the session page uses durable injection records and marks disk changes, but DSH remains responsible for when it refreshes instructions. Already-injected history is never rewritten.
+- `AGENTS.md`: the session page uses durable injection records and marks disk changes, but DSH remains responsible for when it refreshes instructions. Already-injected history is never rewritten. AGENTS.md cards can be switched on/off and opened in a dialog to view, edit, undo, save or clear; switching off renames the file to `*.capinv-disabled`, switching on restores the original name, and clearing writes an empty file on save.
 - Project MCP does not support OAuth yet; use headers or credential templates. Changing a project MCP tool set affects later model requests, not old tool results.
 - Global MCP is owned by DSH’s native mcp-manager; its OAuth status is display-only here, and the inventory never displays content.
 
 ## Configuration
 
-The active profile's `data/capability-inventory/config.json` stores project MCP approvals, globally disabled skills, and project-disabled skills; the project root's `.dsh/mcp.json` stores project MCP definitions. Global MCP definitions are written by the plugin through DSH’s Settings API into `mcp-manager.servers` in the profile’s `cordis.patch.yml`. Removing the plugin stops project connections and skill filtering while leaving project files untouched.
+The active profile's `data/capability-inventory/config.json` stores project MCP approvals, globally disabled skills, project-disabled skills, and globally disabled tools; the project root's `.dsh/mcp.json` stores project MCP definitions. Global MCP definitions are written by the plugin through DSH’s Settings API into `mcp-manager.servers` in the profile’s `cordis.patch.yml`. Removing the plugin stops project connections and switch filtering while leaving project files untouched.

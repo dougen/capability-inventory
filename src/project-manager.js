@@ -423,15 +423,8 @@ export class ProjectMcpManager {
     return { entry, revision, summary: publicConfigSummary(entry), error: validation.ok ? '' : validation.error }
   }
 
-  async copyTargets(sourceRoot, name) {
-    if (typeof name !== 'string' || !SERVER_NAME_PATTERN.test(name)) {
-      throw copyFailure('server 名称无效。')
-    }
-    const sourceFile = await readProjectFile(sourceRoot, this.ctx)
-    if (!sourceFile.entries.some(entry => entry.name === name)) {
-      throw copyFailure('源项目 MCP server 不存在。', 404, 'NOT_FOUND')
-    }
-    const sourceKey = normalizeForCompare(sourceRoot)
+  otherProjects(root) {
+    const currentKey = normalizeForCompare(root)
     const roots = new Map()
     const registry = (() => {
       try { return this.ctx.get('workspaceRegistry')?.list?.() ?? [] } catch { return [] }
@@ -441,80 +434,74 @@ export class ProjectMcpManager {
       let root
       try { root = projectRootFor(workspace.path) } catch { continue }
       const key = normalizeForCompare(root)
-      if (key === sourceKey || roots.has(key) || !existsSync(root)) continue
+      if (key === currentKey || roots.has(key) || !existsSync(root)) continue
       roots.set(key, { root, title: String(workspace.title || path.basename(root)) })
     }
     for (const agent of this.liveAgents()) {
       const root = this.projectForCwd(this.agentCwd(agent))
       const key = normalizeForCompare(root)
-      if (key === sourceKey || roots.has(key) || !existsSync(root)) continue
+      if (key === currentKey || roots.has(key) || !existsSync(root)) continue
       roots.set(key, { root, title: path.basename(root) })
     }
     for (const project of this.projects.values()) {
       const key = normalizeForCompare(project.root)
-      if (key === sourceKey || roots.has(key) || !existsSync(project.root)) continue
+      if (key === currentKey || roots.has(key) || !existsSync(project.root)) continue
       roots.set(key, { root: project.root, title: path.basename(project.root) })
     }
-    const targets = []
-    for (const { root, title } of roots.values()) {
-      const target = await readProjectFile(root, this.ctx)
-      const conflict = !target.fileError && target.entries.some(entry => entry.name === name)
-      const error = target.fileError || ''
-      targets.push({
-        root,
-        title,
-        path: root,
-        canCopy: !conflict && !error,
-        conflict,
-        error,
-      })
-    }
-    return { name, sourceRoot, targets }
+    return roots
   }
 
-  async copyServer(sourceRoot, name, targetRoots) {
-    if (typeof name !== 'string' || !SERVER_NAME_PATTERN.test(name)) {
-      throw copyFailure('server 名称无效。')
+  async copySources(root) {
+    const targetFile = await readProjectFile(root, this.ctx)
+    const targetNames = new Set(targetFile.entries.map(entry => entry.name))
+    const sources = []
+    for (const { root: sourceRoot, title } of this.otherProjects(root).values()) {
+      const sourceFile = await readProjectFile(sourceRoot, this.ctx)
+      if (sourceFile.fileError) continue
+      for (const entry of sourceFile.entries) {
+        const conflict = targetNames.has(entry.name)
+        const invalid = !entry.ok
+        sources.push({
+          root: sourceRoot,
+          title,
+          path: sourceRoot,
+          name: entry.name,
+          canCopy: !conflict && !invalid,
+          conflict,
+          invalid,
+        })
+      }
     }
-    if (!Array.isArray(targetRoots) || targetRoots.length === 0 || targetRoots.some(root => typeof root !== 'string')) {
-      throw copyFailure('请选择至少一个目标项目。')
+    return { projectRoot: root, sources }
+  }
+
+  async copyServerFrom(root, sourceRoot, name) {
+    if (typeof sourceRoot !== 'string' || typeof name !== 'string' || !SERVER_NAME_PATTERN.test(name)) {
+      throw copyFailure('来源参数无效。')
     }
-    const sourceFile = await readProjectFile(sourceRoot, this.ctx)
+    const available = await this.copySources(root)
+    const info = available.sources.find(source =>
+      normalizeForCompare(source.root) === normalizeForCompare(sourceRoot) && source.name === name)
+    if (!info) throw copyFailure('来源项目不可用或与当前项目相同。')
+    if (info.conflict) throw copyFailure(`当前项目已存在同名 server：${name}。`, 409, 'COPY_CONFLICT')
+    if (info.invalid) throw copyFailure('来源 MCP 配置无效，无法复制。')
+    const sourceFile = await readProjectFile(info.root, this.ctx)
     const sourceEntry = sourceFile.entries.find(entry => entry.name === name)
     if (!sourceEntry) throw copyFailure('源项目 MCP server 不存在。', 404, 'NOT_FOUND')
     if (!sourceEntry.ok) throw copyFailure('源项目中的 MCP 配置无效，无法复制。')
-    const available = await this.copyTargets(sourceRoot, name)
-    const byKey = new Map(available.targets.map(target => [normalizeForCompare(target.root), target]))
-    const selected = []
-    const seen = new Set()
-    for (const requested of targetRoots) {
-      const info = byKey.get(normalizeForCompare(requested))
-      if (!info) throw copyFailure('目标项目不可用或与源项目相同。')
-      const key = normalizeForCompare(info.root)
-      if (seen.has(key)) continue
-      if (info.conflict) throw copyFailure(`目标项目「${info.title}」已存在同名 server。`, 409, 'COPY_CONFLICT')
-      if (info.error) throw copyFailure(`目标项目「${info.title}」的配置无效：${info.error}`)
-      seen.add(key)
-      selected.push(info)
+    const current = await readProjectFile(root, this.ctx)
+    if (current.fileError) throw copyFailure(`当前项目配置无效：${current.fileError}`)
+    if (current.entries.some(item => item.name === name)) {
+      throw copyFailure(`当前项目已存在同名 server：${name}。`, 409, 'COPY_CONFLICT')
     }
-    if (!selected.length) throw copyFailure('请选择至少一个目标项目。')
     const entry = structuredClone(sourceEntry.raw)
     delete entry.name
-    const copied = []
-    for (const target of selected) {
-      const current = await readProjectFile(target.root, this.ctx)
-      if (current.fileError) throw copyFailure(`目标项目「${target.title}」的配置无效：${current.fileError}`)
-      if (current.entries.some(item => item.name === name)) {
-        throw copyFailure(`目标项目「${target.title}」已存在同名 server。`, 409, 'COPY_CONFLICT')
-      }
-      const result = await putProjectServer(target.root, this.ctx, name, entry, current.revision)
-      await this.trustStore.approve(target.root, name, result.fingerprint)
-      copied.push({ root: target.root, title: target.title })
-      this.ensureProject(target.root)
-      await this.refreshProject(target.root, { arm: true })
-    }
+    const result = await putProjectServer(root, this.ctx, name, entry, current.revision)
+    await this.trustStore.approve(root, name, result.fingerprint)
+    this.ensureProject(root)
+    await this.refreshProject(root, { arm: true })
     this.scheduleAgents()
-    return { name, copied, targets: (await this.copyTargets(sourceRoot, name)).targets }
+    return { name, source: { root: info.root, title: info.title }, fingerprint: result.fingerprint }
   }
 
   projectState(root) {

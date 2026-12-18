@@ -19,12 +19,15 @@ window.__ModuleLoader__.load({
         globalMcp: '全局 MCP', globalMcpSub: '由 DSH 原生 mcp-manager 管理，对所有会话生效。',
         globalMcpSource: 'DSH 全局配置', globalEditTitleNew: '添加全局 MCP server', globalEditTitle: '编辑全局 MCP server',
         globalDeleteConfirm: '删除后将移除这个全局 MCP server 并断开连接。是否继续？',
-        currentProject: '当前项目', projectLabel: '项目',
+        currentProject: '当前项目',
         projectMcp: '项目 MCP', projectMcpSub: '配置保存在项目根的 .dsh/mcp.json；仅当前会话所属项目可编辑。',
         addServer: '添加 server', edit: '编辑', delete: '删除', authorize: '待授权 · 查看并授权', authorizeShort: '授权',
-        copy: '复制', copyTitle: '复制项目 MCP server', copyLead: '将当前 MCP server 复制到其他项目；复制后会写入目标项目的 .dsh/mcp.json，并自动授权该配置。',
-        copyConfirm: '复制到所选项目', copyDestination: '目标项目', copyNoTargets: '没有其他可用项目。',
-        copyConflict: '已存在同名 server', copyInvalid: '项目配置无效', selectAll: '全选', clearAll: '清空',
+        view: '查看', undo: '撤销', clear: '清空', agentsFileContent: 'AGENTS.md 内容',
+        enableAgent: '开启 AGENTS.md', disableAgent: '关闭 AGENTS.md',
+        enableTool: '开启工具', disableTool: '关闭工具',
+        copyFromExisting: '从已有 MCP 复制', copyLead: '选择其他项目中已配置的 MCP server，复制到当前项目并自动授权该配置。',
+        copyConfirm: '复制到当前项目', copySourceList: '其他项目的 MCP', copyFromProject: '来自项目', copyNoSources: '其他项目还没有配置项目级 MCP。',
+        copyConflict: '当前项目已存在同名 server', copyInvalid: '源项目配置无效',
         revoke: '撤销授权', enable: '启用', disable: '停用', cancel: '取消', save: '保存', back: '返回',
         enableSkill: '开启 Skill', disableSkill: '关闭 Skill', globallyDisabled: '全局已停用', actionFailed: '操作失败',
         skillSettingsError: 'Skill 配置读取失败',
@@ -36,6 +39,7 @@ window.__ModuleLoader__.load({
         transport: '传输方式', command: '命令', args: '参数（每行一个）', cwd: '工作目录', url: '地址',
         env: '环境变量', headers: '请求头', addRow: '添加一项', key: '键', value: '值', removeRow: '移除',
         toolLoading: '工具加载', defaultValue: '默认', onDemand: '按需（on-demand）', eager: '立即（eager）',
+        loadingOnDemand: '按需',
         startupTimeout: '启动超时（ms）', callTimeout: '调用超时（ms）', simpleTab: '表单', advancedTab: '高级',
         advancedNote: '高级 JSON 会显示该 server 的原始配置，包括字面量凭据；请勿在共享屏幕上编辑。',
         saveError: '保存失败', loadingConfig: '正在读取配置…', toolsGroup: '工具', basicGroup: '系统内置', pluginGroup: '插件',
@@ -73,12 +77,15 @@ window.__ModuleLoader__.load({
         globalMcp: 'Global MCP', globalMcpSub: 'Managed by DSH’s native mcp-manager and shared by all sessions.',
         globalMcpSource: 'DSH global config', globalEditTitleNew: 'Add global MCP server', globalEditTitle: 'Edit global MCP server',
         globalDeleteConfirm: 'Deleting removes this global MCP server and disconnects it. Continue?',
-        currentProject: 'Current project', projectLabel: 'Project',
+        currentProject: 'Current project',
         projectMcp: 'Project MCP', projectMcpSub: 'Stored at the project root in .dsh/mcp.json; editable only for the current session’s project.',
         addServer: 'Add server', edit: 'Edit', delete: 'Delete', authorize: 'Authorization required · Review and authorize', authorizeShort: 'Authorize',
-        copy: 'Copy', copyTitle: 'Copy project MCP server', copyLead: 'Copy this MCP server to other projects. It is written to each target project’s .dsh/mcp.json and authorized automatically.',
-        copyConfirm: 'Copy to selected projects', copyDestination: 'Target projects', copyNoTargets: 'No other projects are available.',
-        copyConflict: 'A server with this name already exists', copyInvalid: 'Invalid project configuration', selectAll: 'Select all', clearAll: 'Clear',
+        view: 'View', undo: 'Undo', clear: 'Clear', agentsFileContent: 'AGENTS.md content',
+        enableAgent: 'Enable AGENTS.md', disableAgent: 'Disable AGENTS.md',
+        enableTool: 'Enable tool', disableTool: 'Disable tool',
+        copyFromExisting: 'Copy from existing MCP', copyLead: 'Choose an MCP server configured in another project to copy into this project and authorize automatically.',
+        copyConfirm: 'Copy to this project', copySourceList: 'MCP servers in other projects', copyFromProject: 'From project', copyNoSources: 'No other projects have project MCP servers configured.',
+        copyConflict: 'This project already has a server with this name', copyInvalid: 'Invalid source project configuration',
         revoke: 'Revoke', enable: 'Enable', disable: 'Disable', cancel: 'Cancel', save: 'Save', back: 'Back',
         enableSkill: 'Enable skill', disableSkill: 'Disable skill', globallyDisabled: 'Disabled globally', actionFailed: 'Action failed',
         skillSettingsError: 'Failed to read skill settings',
@@ -90,6 +97,7 @@ window.__ModuleLoader__.load({
         transport: 'Transport', command: 'Command', args: 'Arguments (one per line)', cwd: 'Working directory', url: 'URL',
         env: 'Environment', headers: 'Headers', addRow: 'Add row', key: 'Key', value: 'Value', removeRow: 'Remove',
         toolLoading: 'Tool loading', defaultValue: 'Default', onDemand: 'On demand', eager: 'Eager',
+        loadingOnDemand: 'On demand',
         startupTimeout: 'Startup timeout (ms)', callTimeout: 'Call timeout (ms)', simpleTab: 'Form', advancedTab: 'Advanced',
         advancedNote: 'Advanced JSON shows the server’s raw configuration, including literal credentials. Do not edit on a shared screen.',
         saveError: 'Save failed', loadingConfig: 'Loading configuration…', toolsGroup: 'Tools', basicGroup: 'Built-in',
@@ -236,18 +244,24 @@ window.__ModuleLoader__.load({
         h('span', { className: 'ci-dot', 'aria-hidden': true }), text)
     }
 
-    function ItemCard({ item, t, onToggleSkill }) {
+    function ItemCard({ item, t, onToggleSkill, onToggleTool }) {
       const [busy, setBusy] = useState(false)
       const detail = detailLabel(t, item.statusDetail)
       const source = sourceLabel(t, item)
-      const toggleable = Boolean(onToggleSkill && item.toggleScope && String(item.sourceKind).startsWith('skill-'))
-      const lockedByGlobal = item.toggleScope === 'project' && item.globallyDisabled === true
-      const switchTitle = lockedByGlobal ? t.globallyDisabled : (item.enabled ? t.disableSkill : t.enableSkill)
+      const isTool = item.toggleScope === 'tool'
+      const toggleable = isTool
+        ? Boolean(onToggleTool)
+        : Boolean(onToggleSkill && item.toggleScope && String(item.sourceKind).startsWith('skill-'))
+      const lockedByGlobal = !isTool && item.toggleScope === 'project' && item.globallyDisabled === true
+      const switchTitle = isTool
+        ? (item.enabled ? t.disableTool : t.enableTool)
+        : lockedByGlobal ? t.globallyDisabled : (item.enabled ? t.disableSkill : t.enableSkill)
       async function toggle() {
-        if (!toggleable || busy || lockedByGlobal || !onToggleSkill) return
+        if (!toggleable || busy || lockedByGlobal) return
         setBusy(true)
         try {
-          await onToggleSkill(item, !item.enabled)
+          if (isTool) await onToggleTool(item, !item.enabled)
+          else await onToggleSkill(item, !item.enabled)
         } finally {
           setBusy(false)
         }
@@ -295,13 +309,47 @@ window.__ModuleLoader__.load({
 
     function McpCard({ item, t }) {
       const tools = Array.isArray(item.tools) ? item.tools : []
-      const source = sourceLabel(t, item)
+      const source = item.sourceKind === 'mcp-project' ? '' : sourceLabel(t, item)
       return h('li', { className: 'ci-item-card ci-mcp-card' },
         h('div', { className: 'ci-item-head' },
           h('span', { className: 'ci-item-title', title: item.name }, item.name),
           h(Badge, { code: item.status, t, detail: item.statusDetail })),
-        h('span', { className: 'ci-item-source', title: source }, source),
+        source ? h('span', { className: 'ci-item-source', title: source }, source) : null,
         tools.length ? h(ToolDisclosure, { tools, t }) : null)
+    }
+
+    function AgentsCard({ item, t, onToggle, onView }) {
+      const [busy, setBusy] = useState(false)
+      const editable = item.editable === true && Boolean(item.path)
+      const source = sourceLabel(t, item)
+      const switchTitle = item.enabled ? t.disableAgent : t.enableAgent
+      async function toggle() {
+        if (!editable || busy || !onToggle) return
+        setBusy(true)
+        try { await onToggle(item, !item.enabled) } finally { setBusy(false) }
+      }
+      return h('li', { className: 'ci-item-card ci-agents-card' },
+        h('div', { className: 'ci-item-head' },
+          h('span', { className: 'ci-item-title', title: item.name }, item.name),
+          h('div', { className: 'ci-item-head-tools' },
+            h(Badge, { code: item.status, t, detail: item.statusDetail }),
+            editable && onToggle
+              ? h('button', {
+                type: 'button',
+                role: 'switch',
+                className: `ci-switch${item.enabled ? ' ci-switch-on' : ''}`,
+                'aria-checked': item.enabled === true,
+                'aria-label': `${item.name}：${switchTitle}`,
+                title: switchTitle,
+                disabled: busy,
+                onClick: toggle,
+              }, h('span', { className: 'ci-switch-thumb', 'aria-hidden': true }))
+              : null)),
+        editable && onView
+          ? h('div', { className: 'ci-row-actions' },
+            h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => onView(item) }, t.view))
+          : null,
+        h('span', { className: 'ci-item-source', title: source }, source))
     }
 
     function SearchBar({ value, onChange, t, result, total }) {
@@ -328,11 +376,11 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function cardsFor(items, kind, t, onToggleSkill) {
+    function cardsFor(items, kind, t, onToggleSkill, onToggleTool) {
       if (!items.length) return h('p', { className: 'ci-empty' }, t.empty)
       return h('ul', { className: 'ci-card-grid' }, items.map((item, index) => kind === 'mcp'
         ? h(McpCard, { key: `${item.sourceKind}-${item.name}-${index}`, item, t })
-        : h(ItemCard, { key: `${item.sourceKind}-${item.name}-${item.source}-${index}`, item, t, onToggleSkill })))
+        : h(ItemCard, { key: `${item.sourceKind}-${item.name}-${item.source}-${index}`, item, t, onToggleSkill, onToggleTool })))
     }
 
     function listKeyboard(event, index, count, selectId) {
@@ -351,7 +399,7 @@ window.__ModuleLoader__.load({
       if (id) selectId(id)
     }
 
-    function GroupSwitch({ groups, t, scope, label, query = '', onToggleSkill }) {
+    function GroupSwitch({ groups, t, scope, label, query = '', onToggleSkill, onToggleTool }) {
       const [active, setActive] = useState(null)
       const current = groups.find(group => group.id === active) || groups[0]
       if (!current) return null
@@ -397,15 +445,16 @@ window.__ModuleLoader__.load({
         current.note ? h('p', { className: 'ci-note' }, current.note) : null,
         current.custom
           ? current.render(query)
-          : (visible.length ? cardsFor(visible, current.kind, t, onToggleSkill) : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty))))
+          : (visible.length ? cardsFor(visible, current.kind, t, onToggleSkill, onToggleTool) : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty))))
     }
 
-    function InventoryTabs({ snapshot, t, renderGlobalMcp, renderProject, onToggleSkill, onRefresh }) {
+    function InventoryTabs({ snapshot, t, renderGlobalMcp, renderProject, onToggleSkill, onToggleTool, onRefresh, agentsBasePath }) {
       const byId = new Map((snapshot.groups || []).map(group => [group.id, group.items || []]))
       const items = id => byId.get(id) || []
       const [active, setActive] = useState(null)
       const [query, setQuery] = useState('')
       const [actionError, setActionError] = useState('')
+      const [agentItem, setAgentItem] = useState(null)
       const toolsNote = snapshot.kind === 'global' ? t.toolsNote : undefined
       const groups = []
       const builtin = items('tools-builtin')
@@ -419,6 +468,7 @@ window.__ModuleLoader__.load({
             t,
             query,
             onToggleSkill: toggleSkill,
+            onToggleTool: toggleTool,
             groups: [
               { id: 'builtin', title: t.basicGroup, count: builtin.length, note: toolsNote, items: builtin, kind: 'tools' },
               { id: 'plugin', title: t.pluginGroup, count: plugin.length, note: toolsNote, items: plugin, kind: 'tools' },
@@ -470,11 +520,25 @@ window.__ModuleLoader__.load({
         })
       }
       if (byId.has('agents')) {
+        const agents = items('agents')
         groups.push({
-          id: 'agents', title: t.agentsGroup, count: items('agents').length,
+          id: 'agents', title: t.agentsGroup, count: agents.length,
           content: () => h(GroupSwitch, {
-            scope: 'files', t, query, onToggleSkill: toggleSkill,
-            groups: [{ id: 'all', title: t.agentsGroup, showCount: false, items: items('agents'), kind: 'files' }],
+            scope: 'files', t, query,
+            groups: [{
+              id: 'all', title: t.agentsGroup, showCount: false, custom: true,
+              filterNames: agents.map(item => item.name),
+              render: value => {
+                const needle = value.trim().toLowerCase()
+                const visible = needle ? agents.filter(item => item.name.toLowerCase().includes(needle)) : agents
+                return visible.length
+                  ? h('ul', { className: 'ci-card-grid' }, visible.map((item, index) => h(AgentsCard, {
+                    key: `${item.sourceKind}-${item.name}-${item.source}-${index}`,
+                    item, t, onToggle: toggleAgent, onView: setAgentItem,
+                  })))
+                  : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty)
+              },
+            }],
           }),
         })
       }
@@ -499,6 +563,8 @@ window.__ModuleLoader__.load({
           content: () => h(GroupSwitch, { scope: 'other', label: t.otherInjections, t, query, onToggleSkill: toggleSkill, groups: otherGroups }),
         })
       }
+      const tabOrder = ['skills', 'mcp', 'agents', 'tools', 'other']
+      groups.sort((a, b) => tabOrder.indexOf(a.id) - tabOrder.indexOf(b.id))
       const current = groups.find(group => group.id === active) || groups[0]
       if (!current) return null
       const selectTab = id => { setActive(id); setQuery('') }
@@ -507,6 +573,26 @@ window.__ModuleLoader__.load({
         setActionError('')
         try {
           await onToggleSkill(item, enabled)
+          if (onRefresh) await onRefresh()
+        } catch (error) {
+          setActionError(error instanceof Error ? error.message : String(error))
+        }
+      }
+      async function toggleAgent(item, enabled) {
+        if (!agentsBasePath) return
+        setActionError('')
+        try {
+          await api(`${agentsBasePath}/toggle`, { method: 'POST', body: { path: item.path, enabled } })
+          if (onRefresh) await onRefresh()
+        } catch (error) {
+          setActionError(error instanceof Error ? error.message : String(error))
+        }
+      }
+      async function toggleTool(item, enabled) {
+        if (!onToggleTool) return
+        setActionError('')
+        try {
+          await onToggleTool(item, enabled)
           if (onRefresh) await onRefresh()
         } catch (error) {
           setActionError(error instanceof Error ? error.message : String(error))
@@ -535,10 +621,13 @@ window.__ModuleLoader__.load({
           className: 'ci-kind-panel',
           role: 'tabpanel',
           'aria-labelledby': `ci-kind-tab-${current.id}`,
-        }, current.content()))
+        }, current.content()),
+        agentItem && agentsBasePath
+          ? h(AgentsDialog, { basePath: agentsBasePath, item: agentItem, t, onClose: () => setAgentItem(null), onDone: onRefresh })
+          : null)
     }
 
-    function Dialog({ title, meta = null, onClose, children, fixed = false }) {
+    function Dialog({ title, onClose, children, fixed = false, className = '' }) {
       const ref = useRef(null)
       useEffect(() => {
         const el = ref.current
@@ -547,17 +636,92 @@ window.__ModuleLoader__.load({
       }, [])
       return h('dialog', {
         ref,
-        className: `ci-dialog${fixed ? ' ci-dialog-fixed' : ''}`,
+        className: `ci-dialog${fixed ? ' ci-dialog-fixed' : ''}${className ? ` ${className}` : ''}`,
         'aria-label': title,
         onCancel: event => { event.preventDefault(); onClose() },
         onClick: event => { if (event.target === ref.current) onClose() },
       },
       h('div', { className: 'ci-dialog-head' },
-        h('div', { className: 'ci-dialog-head-main' },
-          h('h2', null, title),
-          meta ? h('p', { className: 'ci-dialog-meta' }, meta) : null),
+        h('h2', null, title),
         h('button', { type: 'button', className: 'ci-icon-btn', 'aria-label': 'Close', onClick: onClose }, '×')),
       h('div', { className: 'ci-dialog-body' }, children))
+    }
+
+    function AgentsDialog({ basePath, item, t, onClose, onDone }) {
+      const [original, setOriginal] = useState(null)
+      const [value, setValue] = useState('')
+      const [error, setError] = useState('')
+      const [busy, setBusy] = useState(false)
+      useEffect(() => {
+        let alive = true
+        setError('')
+        if (!basePath || !item?.path) {
+          setError(t.error)
+          return undefined
+        }
+        api(`${basePath}/file?path=${encodeURIComponent(item.path)}`)
+          .then(result => {
+            if (!alive) return
+            setOriginal(result.content ?? '')
+            setValue(result.content ?? '')
+          })
+          .catch(err => { if (alive) setError(err.message) })
+        return () => { alive = false }
+      }, [basePath, item?.path])
+      const loading = original === null && !error
+      const dirty = original !== null && value !== original
+      async function save() {
+        if (!dirty || busy) return
+        setBusy(true)
+        setError('')
+        try {
+          const result = await api(`${basePath}/file`, {
+            method: 'PUT',
+            body: { path: item.path, content: value },
+          })
+          setOriginal(result.content ?? value)
+          if (onDone) await onDone()
+          onClose()
+        } catch (err) {
+          setError(err.message)
+          setBusy(false)
+        }
+      }
+      function undo() {
+        if (busy || original === null) return
+        setError('')
+        setValue(original)
+      }
+      function clear() {
+        if (busy || original === null) return
+        setError('')
+        setValue('')
+      }
+      return h(Dialog, { title: item.name || 'AGENTS.md', onClose, fixed: true, className: 'ci-dialog-agents' },
+        h('div', { className: 'ci-agent-editor' },
+          h('p', { className: 'ci-agent-path', title: item.path || item.source || '' }, item.path || item.source || ''),
+          loading ? h('p', { className: 'ci-agent-loading' }, t.loading) : null,
+          original !== null
+            ? h('textarea', {
+              className: 'ci-textarea ci-agent-content',
+              'aria-label': t.agentsFileContent,
+              spellCheck: false,
+              value,
+              disabled: busy,
+              onChange: event => setValue(event.target.value),
+            })
+            : null,
+          error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
+          h('div', { className: 'ci-agent-actions' },
+            h('button', {
+              type: 'button',
+              className: 'ci-btn ci-btn-danger',
+              disabled: busy || original === null || value === '',
+              onClick: clear,
+            }, t.clear),
+            h('span', { className: 'ci-agent-actions-spacer' }),
+            h('button', { type: 'button', className: 'ci-btn', disabled: busy || !dirty, onClick: undo }, t.undo),
+            h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !dirty, onClick: save }, busy ? t.loading : t.save))))
     }
 
     function AuthDialog({ sessionId, name, t, onClose, onDone }) {
@@ -616,18 +780,20 @@ window.__ModuleLoader__.load({
       const isNew = Boolean(initial.isNew)
       const isGlobal = scope === 'global'
       const projectPath = isGlobal ? '' : String(projectRoot || '')
-      const meta = projectPath
-        ? h(React.Fragment, null, `${t.projectLabel}：`, h('strong', null, baseNameOf(projectPath)), ` · ${projectPath}`)
-        : null
       const basePath = isGlobal ? '/global-mcp' : `/session/${encodeURIComponent(sessionId)}/project-mcp`
       const title = isGlobal
         ? (isNew ? t.globalEditTitleNew : t.globalEditTitle)
         : (isNew ? t.editTitleNew : t.editTitle)
+      const defaultCwd = !isGlobal && projectPath ? projectPath : ''
+      const withDefaultCwd = value => {
+        if (!defaultCwd || !value || typeof value !== 'object' || value.transport !== 'stdio' || value.cwd) return value
+        return { ...value, cwd: defaultCwd }
+      }
       const [name, setName] = useState(initial.name || '')
-      const [entry, setEntry] = useState(initial.entry)
+      const [entry, setEntry] = useState(() => withDefaultCwd(initial.entry))
       const [revision, setRevision] = useState(initial.revision)
       const [mode, setMode] = useState('simple')
-      const [jsonText, setJsonText] = useState(() => JSON.stringify(initial.entry, null, 2))
+      const [jsonText, setJsonText] = useState(() => JSON.stringify(withDefaultCwd(initial.entry), null, 2))
       const [error, setError] = useState(initial.error || '')
       const [busy, setBusy] = useState(false)
       const set = patch => setEntry(prev => ({ ...prev, ...patch }))
@@ -639,7 +805,13 @@ window.__ModuleLoader__.load({
         setError('')
         setEntry(prev => {
           const copy = { ...prev, transport: next }
-          if (next === 'stdio') { delete copy.url; delete copy.headers; if (!copy.command) copy.command = ''; if (!copy.args) copy.args = []; if (!copy.env) copy.env = {} }
+          if (next === 'stdio') {
+            delete copy.url; delete copy.headers
+            if (!copy.command) copy.command = ''
+            if (!copy.args) copy.args = []
+            if (!copy.env) copy.env = {}
+            if (!copy.cwd && defaultCwd) copy.cwd = defaultCwd
+          }
           else { delete copy.command; delete copy.args; delete copy.env; delete copy.cwd; if (!copy.url) copy.url = ''; if (!copy.headers) copy.headers = {} }
           return copy
         })
@@ -653,7 +825,7 @@ window.__ModuleLoader__.load({
           try {
             const parsed = JSON.parse(jsonText)
             if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('invalid')
-            setEntry(parsed)
+            setEntry(withDefaultCwd(parsed))
             setError('')
             setMode('simple')
           } catch {
@@ -663,9 +835,16 @@ window.__ModuleLoader__.load({
       }
       async function save(event) {
         event.preventDefault(); setError('')
-        let outgoing = entry
+        let outgoing
         if (mode === 'advanced') {
           try { outgoing = JSON.parse(jsonText) } catch { setError('JSON 格式无效'); return }
+        } else {
+          outgoing = { ...entry }
+          if (Array.isArray(outgoing.args)) {
+            const args = [...outgoing.args]
+            while (args.length && args[args.length - 1] === '') args.pop()
+            outgoing.args = args
+          }
         }
         if (!isNew) delete outgoing.name
         if (!name.trim()) { setError(t.name); return }
@@ -686,7 +865,7 @@ window.__ModuleLoader__.load({
         h('span', { className: 'ci-label' }, label),
         h('input', { className: 'ci-input', type: 'number', min: 1, value: entry[key] ?? '',
           onChange: e => { const v = e.target.value; set({ [key]: v === '' ? undefined : Number(v) }) } }))
-      return h(Dialog, { title, meta, onClose, fixed: true },
+      return h(Dialog, { title, onClose, fixed: true },
         h('form', { className: 'ci-form', onSubmit: save },
           h('div', { className: 'ci-tabs', role: 'tablist' },
             h('button', { type: 'button', role: 'tab', 'aria-selected': mode === 'simple', className: `ci-tab${mode === 'simple' ? ' ci-tab-active' : ''}`, onClick: () => switchMode('simple') }, t.simpleTab),
@@ -725,7 +904,7 @@ window.__ModuleLoader__.load({
                   h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.command),
                     h('input', { className: 'ci-input', required: true, value: entry.command ?? '', onChange: e => set({ command: e.target.value }) })),
                   h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.args),
-                    h('textarea', { className: 'ci-textarea', rows: 2, value: (entry.args || []).join('\n'), onChange: e => set({ args: e.target.value.split('\n').filter((_, i, a) => i < a.length - 1 || a[i] !== '') }) })),
+                    h('textarea', { className: 'ci-textarea', rows: 2, value: (entry.args || []).join('\n'), onChange: e => set({ args: e.target.value.split('\n') }) })),
                   h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.cwd),
                     h('input', { className: 'ci-input', value: entry.cwd ?? '', onChange: e => set({ cwd: e.target.value || undefined }) })),
                   h(KeyValueRows, { label: t.env, value: entry.env || {}, onChange: env => set({ env }), t }))
@@ -741,40 +920,35 @@ window.__ModuleLoader__.load({
             h('button', { type: 'submit', className: 'ci-btn ci-btn-primary', disabled: busy }, busy ? t.loading : t.save))))
     }
 
-    function CopyDialog({ sessionId, name, sourceRoot, t, onClose, onDone }) {
-      const [targets, setTargets] = useState(null)
-      const [selected, setSelected] = useState([])
+    function CopyDialog({ sessionId, t, onClose, onDone }) {
+      const [sources, setSources] = useState(null)
+      const [selectedKey, setSelectedKey] = useState('')
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
       useEffect(() => {
         let alive = true
         setError('')
-        api(`/session/${encodeURIComponent(sessionId)}/project-mcp/copy-targets/${encodeURIComponent(name)}`)
-          .then(result => { if (alive) setTargets(result.targets || []) })
+        api(`/session/${encodeURIComponent(sessionId)}/project-mcp/copy-sources`)
+          .then(result => { if (alive) setSources(result.sources || []) })
           .catch(err => {
             if (alive) {
-              setTargets([])
+              setSources([])
               setError(err.message)
             }
           })
         return () => { alive = false }
-      }, [sessionId, name])
-      const copyable = (targets || []).filter(target => target.canCopy)
-      const allSelected = copyable.length > 0 && copyable.every(target => selected.includes(target.root))
-      function toggle(root) {
-        setSelected(prev => prev.includes(root) ? prev.filter(item => item !== root) : [...prev, root])
-      }
-      function toggleAll() {
-        setSelected(allSelected ? [] : copyable.map(target => target.root))
-      }
+      }, [sessionId])
+      const keyOf = source => `${source.root}\0${source.name}`
+      const copyable = (sources || []).filter(source => source.canCopy)
+      const selected = copyable.find(source => keyOf(source) === selectedKey) || null
       async function copy() {
-        if (!selected.length || busy) return
+        if (!selected || busy) return
         setBusy(true)
         setError('')
         try {
           await api(`/session/${encodeURIComponent(sessionId)}/project-mcp/copy`, {
             method: 'POST',
-            body: { name, targets: selected },
+            body: { sourceRoot: selected.root, name: selected.name },
           })
           await onDone()
           onClose()
@@ -783,56 +957,54 @@ window.__ModuleLoader__.load({
           setBusy(false)
         }
       }
-      const meta = sourceRoot
-        ? h(React.Fragment, null, `${t.projectLabel}：`, h('strong', null, baseNameOf(sourceRoot)), ` · ${sourceRoot}`)
-        : null
-      return h(Dialog, { title: t.copyTitle, meta, onClose },
+      return h(Dialog, { title: t.copyFromExisting, onClose },
         h('p', { className: 'ci-dialog-lead' }, t.copyLead),
-        targets && targets.length > 0
+        sources && sources.length > 0
           ? h(React.Fragment, null,
             h('div', { className: 'ci-copy-list-head' },
-              h('span', { className: 'ci-label' }, `${t.copyDestination} (${copyable.length})`),
-              copyable.length > 1
-                ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: busy, onClick: toggleAll }, allSelected ? t.clearAll : t.selectAll)
-                : null),
-            h('div', { className: 'ci-copy-list', role: 'group', 'aria-label': t.copyDestination },
-              targets.map(target => h('label', {
-                key: target.root,
-                className: `ci-copy-row${target.canCopy ? '' : ' ci-copy-row-disabled'}`,
-                title: target.root,
-              },
-              h('input', {
-                type: 'checkbox',
-                checked: selected.includes(target.root),
-                disabled: !target.canCopy || busy,
-                onChange: () => toggle(target.root),
-              }),
-              h('span', { className: 'ci-copy-main' },
-                h('span', { className: 'ci-copy-name' }, target.title),
-                h('span', { className: 'ci-copy-path' }, target.root)),
-              !target.canCopy
-                ? h('span', { className: 'ci-copy-reason', title: target.error || undefined }, target.conflict ? t.copyConflict : t.copyInvalid)
-                : null))))
+              h('span', { className: 'ci-label' }, `${t.copySourceList} (${sources.length})`)),
+            h('div', { className: 'ci-copy-list', role: 'radiogroup', 'aria-label': t.copySourceList },
+              sources.map(source => {
+                const key = keyOf(source)
+                return h('label', {
+                  key,
+                  className: `ci-copy-row${source.canCopy ? '' : ' ci-copy-row-disabled'}`,
+                  title: `${source.root}\n${source.name}`,
+                },
+                h('input', {
+                  type: 'radio',
+                  name: 'ci-copy-source',
+                  checked: selectedKey === key,
+                  disabled: !source.canCopy || busy,
+                  onChange: () => setSelectedKey(key),
+                }),
+                h('span', { className: 'ci-copy-main' },
+                  h('span', { className: 'ci-copy-name' }, source.name),
+                  h('span', { className: 'ci-copy-path' }, `${t.copyFromProject}：${source.title} · ${source.root}`)),
+                !source.canCopy
+                  ? h('span', { className: 'ci-copy-reason' }, source.conflict ? t.copyConflict : t.copyInvalid)
+                  : null)
+              })))
           : null,
-        targets && targets.length === 0 && !error ? h('p', { className: 'ci-empty' }, t.copyNoTargets) : null,
-        !targets ? h('p', { className: 'ci-empty' }, t.loading) : null,
+        sources && sources.length === 0 && !error ? h('p', { className: 'ci-empty' }, t.copyNoSources) : null,
+        !sources ? h('p', { className: 'ci-empty' }, t.loading) : null,
         error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
         h('div', { className: 'ci-dialog-actions' },
           h('button', { type: 'button', className: 'ci-btn', disabled: busy, onClick: onClose }, t.cancel),
-          h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || selected.length === 0, onClick: copy }, busy ? t.loading : t.copyConfirm)))
+          h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !selected, onClick: copy }, busy ? t.loading : t.copyConfirm)))
     }
 
     function McpManagerCard({ scope = 'project', sessionId, data, t, refresh, inventory = [], query = '' }) {
       const [editor, setEditor] = useState(null)
       const [authName, setAuthName] = useState(null)
-      const [copyName, setCopyName] = useState(null)
+      const [copyOpen, setCopyOpen] = useState(false)
       const [error, setError] = useState('')
       const [busy, setBusy] = useState('')
       const isGlobal = scope === 'global'
       const basePath = isGlobal ? '/global-mcp' : `/session/${encodeURIComponent(sessionId)}/project-mcp`
       const title = isGlobal ? t.globalMcp : t.projectMcp
       const subtitle = isGlobal ? t.globalMcpSub : t.projectMcpSub
-      const sourceText = isGlobal ? t.globalMcpSource : t.srcMcpProject
+      const sourceText = isGlobal ? t.globalMcpSource : ''
       const deleteQuestion = isGlobal ? t.globalDeleteConfirm : t.deleteConfirm
       const projectPath = isGlobal ? '' : String(data?.projectRoot || '')
       const projectName = projectPath ? baseNameOf(projectPath) : ''
@@ -893,7 +1065,20 @@ window.__ModuleLoader__.load({
                 `${t.currentProject}：`, h('strong', null, projectName), ` · ${projectPath}`)
               : null,
             h('p', { className: 'ci-note' }, subtitle)),
-          h('button', { type: 'button', className: 'ci-btn ci-btn-primary', onClick: add }, `＋ ${t.addServer}`)),
+          h('div', { className: 'ci-card-head-actions' },
+            h('button', { type: 'button', className: 'ci-btn ci-btn-primary', onClick: add }, `＋ ${t.addServer}`),
+            !isGlobal
+              ? h('button', { type: 'button', className: 'ci-btn ci-btn-primary', onClick: () => setCopyOpen(true) },
+                h('svg', {
+                  className: 'ci-btn-icon', width: 14, height: 14, viewBox: '0 0 24 24', fill: 'none', 'aria-hidden': true,
+                },
+                h('rect', { x: 8, y: 8, width: 11, height: 11, rx: 2, stroke: 'currentColor', 'stroke-width': 1.8 }),
+                h('path', {
+                  d: 'M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2',
+                  stroke: 'currentColor', 'stroke-width': 1.8, 'stroke-linecap': 'round',
+                })),
+                h('span', null, t.copyFromExisting))
+              : null)),
         error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
         data?.fileError ? h('p', { className: 'ci-error', role: 'alert' }, data.fileError) : null,
         servers.length === 0 && extraItems.length === 0
@@ -901,36 +1086,46 @@ window.__ModuleLoader__.load({
           : h('ul', { className: 'ci-card-grid ci-project-grid' }, [
             ...servers.map(server => {
             const tools = inventory.find(item => item.name === server.name)?.tools || []
+            const switchEl = server.valid
+              ? h('button', {
+                type: 'button',
+                role: 'switch',
+                className: `ci-switch${server.enabled ? ' ci-switch-on' : ''}`,
+                'aria-checked': server.enabled === true,
+                'aria-label': `${server.name}：${server.enabled ? t.disable : t.enable}`,
+                title: server.enabled ? t.disable : t.enable,
+                disabled: busy === `toggle:${server.name}`,
+                onClick: () => toggle(server),
+              }, h('span', { className: 'ci-switch-thumb', 'aria-hidden': true }))
+              : null
             return h('li', { key: server.name, className: 'ci-item-card ci-project-row' },
               h('div', { className: 'ci-item-head' },
                 h('span', { className: 'ci-item-title', title: server.name }, server.name),
-                h(Badge, { code: server.status.code, t })),
-              h('span', { className: 'ci-item-source' }, sourceText),
+                h('div', { className: 'ci-item-head-tools' }, h(Badge, { code: server.status.code, t }), switchEl)),
+              sourceText ? h('span', { className: 'ci-item-source' }, sourceText) : null,
               tools.length ? h(ToolDisclosure, { tools, t }) : null,
-              h('div', { className: 'ci-row-actions' },
-                !isGlobal && server.authorized && server.status.code === 'pending-auth'
-                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-primary ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
-                  : null,
-                !isGlobal && server.valid && !server.authorized
-                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
-                  : null,
-                server.valid
-                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: busy === `toggle:${server.name}`, onClick: () => toggle(server) }, server.enabled ? t.disable : t.enable)
-                  : null,
-                !isGlobal
-                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => setCopyName(server.name) }, t.copy)
-                  : null,
-                h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: busy === `edit:${server.name}`, onClick: () => edit(server.name) }, t.edit),
-                !isGlobal && server.authorized
-                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => revoke(server.name) }, t.revoke)
-                  : null,
-                h('button', { type: 'button', className: 'ci-btn ci-btn-small ci-btn-danger', onClick: () => remove(server.name) }, t.delete)))
+              h('div', { className: 'ci-row-footer' },
+                h('div', { className: 'ci-row-actions' },
+                  !isGlobal && server.authorized && server.status.code === 'pending-auth'
+                    ? h('button', { type: 'button', className: 'ci-btn ci-btn-primary ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
+                    : null,
+                  !isGlobal && server.valid && !server.authorized
+                    ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
+                    : null,
+                  h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: busy === `edit:${server.name}`, onClick: () => edit(server.name) }, t.edit),
+                  !isGlobal && server.authorized
+                    ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => revoke(server.name) }, t.revoke)
+                    : null,
+                  h('button', { type: 'button', className: 'ci-btn ci-btn-small ci-btn-danger', onClick: () => remove(server.name) }, t.delete)),
+                server.toolLoading === 'on-demand'
+                  ? h('span', { className: 'ci-demand-badge' }, t.loadingOnDemand)
+                  : null))
             }),
             ...extraItems.map(item => h(McpCard, { key: `inventory:${item.sourceKind}:${item.name}`, item, t })),
           ]),
         !data ? h('p', { className: 'ci-empty' }, t.loading) : null,
         editor ? h(ServerEditor, { scope, sessionId, projectRoot: projectPath, initial: editor, t, onClose: () => setEditor(null), onDone: done }) : null,
-        !isGlobal && copyName ? h(CopyDialog, { sessionId, name: copyName, sourceRoot: projectPath, t, onClose: () => setCopyName(null), onDone: done }) : null,
+        !isGlobal && copyOpen ? h(CopyDialog, { sessionId, t, onClose: () => setCopyOpen(false), onDone: done }) : null,
         !isGlobal && authName ? h(AuthDialog, { sessionId, name: authName, t, onClose: () => setAuthName(null), onDone: done }) : null)
     }
 
@@ -951,6 +1146,9 @@ window.__ModuleLoader__.load({
 .ci-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:6px}
 .ci-card-head h2{font-size:15px;margin:0;font-weight:650}
 .ci-card-head-main{min-width:0}
+.ci-card-head-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex:none}
+.ci-card-head-actions .ci-btn{box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:6px;height:36px;padding:0 14px;font-size:13px;font-weight:500}
+.ci-btn-icon{display:block;flex:none}
 .ci-count{font-variant-numeric:tabular-nums;font-size:12px;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:1px 8px;flex-shrink:0}
 .ci-note{font-size:12px;color:var(--dsw-alias-label-secondary);margin:0 0 8px;max-width:90ch}
 .ci-project-context{font-size:13px;line-height:1.45;color:var(--dsw-alias-label-primary);margin:4px 0 5px;max-width:none;overflow-wrap:anywhere}
@@ -991,6 +1189,7 @@ window.__ModuleLoader__.load({
 .ci-item-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:13px;font-weight:600;line-height:1.3;min-height:calc(1.3em * 2);min-width:0;flex:1;overflow-wrap:anywhere;word-break:break-word}
 .ci-item-detail{display:block;font-size:11px;color:var(--dsw-alias-label-secondary);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ci-item-source{display:block;font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-top:auto}
+.ci-demand-badge{flex:none;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;height:20px;padding:0 8px;border-radius:999px;background:#6b7280;color:#fff;font-size:11px;line-height:1;white-space:nowrap}
 .ci-item-head-tools{display:flex;align-items:center;gap:6px;flex:none}
 .ci-switch{box-sizing:border-box;position:relative;flex:none;width:32px;height:18px;padding:0;border:.5px solid var(--dsw-alias-border-l3);border-radius:999px;background:var(--dsw-alias-bg-layer-1);cursor:pointer;transition:background .12s,border-color .12s}
 .ci-switch:hover:not(:disabled){border-color:var(--dsw-alias-label-secondary)}
@@ -1029,16 +1228,20 @@ window.__ModuleLoader__.load({
 .ci-project-row{height:auto;min-height:0;overflow:visible}
 .ci-project-row .ci-item-title{min-height:0}
 .ci-project-row .ci-item-source{margin-top:0}
+.ci-agents-card{gap:6px;height:auto;min-height:0;overflow:visible}
+.ci-agents-card .ci-item-title{min-height:0}
+.ci-agents-card .ci-item-source{margin-top:0}
 .ci-row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:2px}
+.ci-row-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
+.ci-row-footer .ci-row-actions{flex:1 1 auto;min-width:0;margin-top:0}
 .ci-dialog{box-sizing:border-box;width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 48px);margin:auto;padding:0;border:0;border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 24px 70px rgba(0,0,0,.28));overflow:hidden}
 .ci-dialog[open]{display:flex;flex-direction:column}
 .ci-dialog-fixed{height:min(664px,calc(100vh - 48px))}
+.ci-dialog-agents{width:min(640px,calc(100vw - 32px),calc((100vh - 48px) * 4 / 3));height:min(480px,calc((100vw - 32px) * .75),calc(100vh - 48px));max-height:none}
 .ci-dialog::backdrop{background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.3));backdrop-filter:var(--dsw-mask-blur,blur(4px))}
-.ci-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-shrink:0;padding:18px 20px 6px 24px}
-.ci-dialog-head-main{flex:1 1 auto;min-width:0}
+.ci-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;padding:18px 20px 8px 24px}
 .ci-dialog-head h2{font-size:16px;line-height:24px;margin:0;font-weight:500}
-.ci-dialog-meta{font-size:12px;line-height:18px;font-weight:400;color:var(--dsw-alias-label-secondary);margin:4px 0 0;overflow-wrap:anywhere}
-.ci-dialog-body{flex:1 1 auto;min-height:0;padding:2px 24px 16px;overflow-y:auto}
+.ci-dialog-body{flex:1 1 auto;min-height:0;padding:4px 24px 20px;overflow-y:auto}
 .ci-dialog-fixed .ci-dialog-body{display:flex;flex-direction:column}
 .ci-dialog-fixed .ci-form{display:flex;flex-direction:column;flex:1 0 auto;min-height:0}
 .ci-dialog-fixed .ci-form>*{flex-shrink:0}
@@ -1064,6 +1267,13 @@ window.__ModuleLoader__.load({
 .ci-dialog .ci-btn-primary{background:var(--dsw-alias-button-primary-fill,var(--dsw-alias-brand-primary));color:var(--dsw-alias-label-primary-foreground,var(--dsw-alias-bg-base));box-shadow:none}
 .ci-dialog .ci-btn-primary:hover{background:var(--dsw-alias-button-primary-hover,var(--dsw-alias-brand-primary))}
 .ci-dialog .ci-btn-small{height:28px;padding:0 10px;border-radius:var(--dsw-radius-sm,6px);font-size:12px}
+.ci-dialog .ci-btn-danger{color:var(--dsw-alias-state-error-primary);box-shadow:inset 0 0 0 .5px var(--dsw-alias-state-error-primary)}
+.ci-agent-editor{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.ci-agent-path{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);margin:0 0 8px;overflow-wrap:anywhere;word-break:break-word}
+.ci-agent-loading{flex:1 1 auto;display:flex;align-items:center;justify-content:center;margin:0;font-size:13px;color:var(--dsw-alias-label-secondary)}
+.ci-agent-content{flex:1 1 auto;width:100%;min-height:160px;box-sizing:border-box;resize:none;white-space:pre;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-size:12px;line-height:1.55}
+.ci-agent-actions{display:flex;align-items:center;gap:8px;margin-top:12px;flex-shrink:0}
+.ci-agent-actions-spacer{flex:1 1 auto}
 .ci-summary{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:13px}
 .ci-summary-row{display:contents}.ci-summary dt{color:var(--dsw-alias-label-secondary)}.ci-summary dd{margin:0;overflow-wrap:anywhere}
 .ci-tabs{display:flex;gap:4px;min-width:0;border-bottom:.5px solid var(--dsw-alias-border-l2);margin-bottom:8px}
@@ -1104,6 +1314,7 @@ window.__ModuleLoader__.load({
         method: 'POST',
         body: { name: item.name, enabled },
       })
+      const toggleTool = (item, enabled) => api('/tools/global', { method: 'POST', body: { name: item.name, enabled } })
       return h('div', { className: 'ci-page' },
         h('style', null, CSS),
         h('div', { className: 'ci-inner' },
@@ -1114,7 +1325,9 @@ window.__ModuleLoader__.load({
             snapshot: data,
             t,
             onToggleSkill: toggleSkill,
+            onToggleTool: toggleTool,
             onRefresh: () => refresh(true),
+            agentsBasePath: '/agents',
             renderGlobalMcp: ({ items, query }) => h(McpManagerCard, {
               scope: 'global', data: data.globalMcp, t, refresh, inventory: items, query,
             }),
@@ -1131,6 +1344,7 @@ window.__ModuleLoader__.load({
           body: { name: item.name, enabled },
         })
         : api('/skills/global', { method: 'POST', body: { name: item.name, enabled } })
+      const toggleTool = (item, enabled) => api('/tools/global', { method: 'POST', body: { name: item.name, enabled } })
       return h('div', { className: 'ci-page' },
         h('style', null, CSS),
         h('div', { className: 'ci-inner' },
@@ -1145,7 +1359,9 @@ window.__ModuleLoader__.load({
               snapshot: data,
               t,
               onToggleSkill: toggleSkill,
+              onToggleTool: toggleTool,
               onRefresh: () => refresh(true),
+              agentsBasePath: `/session/${encodeURIComponent(sessionId)}/agents`,
               renderGlobalMcp: ({ items, query }) => h(McpManagerCard, {
                 scope: 'global', sessionId, data: data.globalMcp, t, refresh, inventory: items, query,
               }),

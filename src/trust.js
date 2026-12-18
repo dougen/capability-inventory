@@ -2,7 +2,15 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { atomicWriteJson, isRecord, isSkillName, normalizeForCompare, pluginConfigPath } from './util.js'
 
-const EMPTY_CONFIG = { version: 1, approvals: [], disabledSkills: [], projectDisabledSkills: {} }
+const EMPTY_CONFIG = { version: 1, approvals: [], disabledSkills: [], projectDisabledSkills: {}, disabledTools: [] }
+
+function normalizeDisabledTools(value) {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.some(name => typeof name !== 'string' || !name || name.length > 128)) {
+    throw new Error('插件配置文件中的 disabledTools 格式无效。')
+  }
+  return [...new Set(value)].sort()
+}
 
 function normalizeDisabledSkills(value) {
   if (value === undefined) return []
@@ -58,6 +66,7 @@ export class TrustStore {
       approvals: parsed.approvals,
       disabledSkills: normalizeDisabledSkills(parsed.disabledSkills),
       projectDisabledSkills: normalizeProjectDisabledSkills(parsed.projectDisabledSkills),
+      disabledTools: normalizeDisabledTools(parsed.disabledTools),
     }
   }
 
@@ -99,6 +108,20 @@ export class TrustStore {
       if (enabled) disabled.delete(name)
       else disabled.add(name)
       config.disabledSkills = [...disabled].sort()
+    })
+  }
+
+  async disabledTools() {
+    return (await this.read()).disabledTools
+  }
+
+  async setToolEnabled(name, enabled) {
+    if (typeof name !== 'string' || !name || name.length > 128) throw new Error('工具名称无效。')
+    return this.mutate(config => {
+      const disabled = new Set(config.disabledTools || [])
+      if (enabled) disabled.delete(name)
+      else disabled.add(name)
+      config.disabledTools = [...disabled].sort()
     })
   }
 

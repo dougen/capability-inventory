@@ -159,7 +159,7 @@ test('project MCP tools and instructions are scoped to matching agents and share
   }
 })
 
-test('project MCP copy writes and authorizes the config in other projects', async () => {
+test('project MCP copy lists configured servers from other projects and copies the chosen source', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-copy-'))
   const projectA = path.join(root, 'project-a')
   const projectB = path.join(root, 'project-b')
@@ -190,23 +190,22 @@ test('project MCP copy writes and authorizes the config in other projects', asyn
     const manager = new ProjectMcpManager(ctx, { trustStore: store, notify() {} })
     manager.attach()
     try {
-      const targets = await manager.copyTargets(projectA, 'fixture')
-      assert.deepEqual(targets.targets.map(target => target.title), ['Project B', 'Project C'])
-      assert.equal(targets.targets.find(target => target.root === projectB).canCopy, true)
-      assert.equal(targets.targets.find(target => target.root === projectC).conflict, true)
-      assert.equal(targets.targets.find(target => target.root === projectC).canCopy, false)
+      const sources = await manager.copySources(projectB)
+      assert.deepEqual(sources.sources.map(source => source.title), ['Project A', 'Project C'])
+      assert.equal(sources.sources.every(source => source.name === 'fixture' && source.canCopy), true)
 
-      const copied = await manager.copyServer(projectA, 'fixture', [projectB])
-      assert.equal(copied.copied.length, 1)
-      assert.equal(copied.copied[0].root, projectB)
+      const copied = await manager.copyServerFrom(projectB, projectA, 'fixture')
+      assert.equal(copied.source.root, projectA)
       const targetFile = JSON.parse(await readFile(path.join(projectB, '.dsh', 'mcp.json'), 'utf8'))
       assert.deepEqual(targetFile.mcpServers.fixture, entry)
       assert.equal(await store.isApproved(projectB, 'fixture', fingerprintConfig(entry)), true)
-      assert.equal((await manager.copyTargets(projectA, 'fixture')).targets.find(target => target.root === projectB).conflict, true)
+      const after = await manager.copySources(projectB)
+      assert.equal(after.sources.every(source => source.conflict && !source.canCopy), true)
+      assert.equal(after.sources.some(source => source.root === projectB), false)
 
-      await assert.rejects(() => manager.copyServer(projectA, 'fixture', [projectC]), /已存在同名 server/)
-      await assert.rejects(() => manager.copyServer(projectA, 'fixture', [projectA]), /目标项目不可用或与源项目相同/)
-      await assert.rejects(() => manager.copyServer(projectA, 'fixture', []), /至少一个目标项目/)
+      await assert.rejects(() => manager.copyServerFrom(projectB, projectA, 'fixture'), /已存在同名 server/)
+      await assert.rejects(() => manager.copyServerFrom(projectA, projectA, 'fixture'), /来源项目不可用或与当前项目相同/)
+      await assert.rejects(() => manager.copyServerFrom(projectB, projectC, 'missing'), /来源项目不可用或与当前项目相同/)
     } finally {
       await manager.dispose()
     }

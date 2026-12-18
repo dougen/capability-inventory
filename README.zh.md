@@ -49,7 +49,7 @@ MCP 的全局子 Tab 支持添加、编辑、启停和删除全局 MCP server，
 
 项目内同名条目覆盖全局 MCP。停用、待授权或失败时都不会悄悄回退到全局，删除项目条目后恢复全局。同一项目的所有会话共享一条已授权连接；工具和 instructions 只发布给工作目录属于该项目的 Agent。
 
-项目 MCP 卡片支持**复制**：可选择其他已登记的项目，将相同配置写入目标项目的 `.dsh/mcp.json` 并为该配置自动授权。目标项目已有同名 server 时会标记为不可复制，不会覆盖；源项目保持不变。目标项目存在活动会话时会同步加载新 server。
+项目 MCP 标题栏的“从已有 MCP 复制”会列出其他项目已配置的项目级 MCP，可选择一个复制到当前项目；配置写入当前项目的 `.dsh/mcp.json` 并自动授权。当前项目已有同名 server 或来源配置无效时该项不可选，不会覆盖已有配置；其他项目保持不变。
 
 配置无效的项目 server 在卡片上只显示“配置无效”状态，详细校验错误显示在编辑弹窗内。
 
@@ -58,11 +58,12 @@ MCP 的全局子 Tab 支持添加、编辑、启停和删除全局 MCP server，
 - Skills 以注册表最终生效的候选为准；被遮蔽或被上游校验丢弃的 skill 不会出现。会话页反映当前面向模型的调用策略。
 - Skill 开关过滤后续的技能目录、加载和用户调用；已进入会话历史的目录或已加载正文不会被改写。
 - 工具的内置/插件归属按名称判断，因为注册表不提供所属插件包名；MCP 工具归在对应 server 下。
+- 工具卡片带全局开关；关闭后从后续模型请求的工具声明中移除并拒绝调用，卡片保留“已停用”状态。保留名 `run_code` 无法通过限制隐藏，通过执行守卫阻止调用。
 - 按需加载的 MCP 工具只在已知时列出，插件不会为了补全名称主动启动临时探测进程。
-- `AGENTS.md` 的会话页依据持久注入记录并标出磁盘差异，何时刷新仍由 DSH 原生插件决定；已经进入历史的指令不会被改写。
+- `AGENTS.md` 的会话页依据持久注入记录并标出磁盘差异，何时刷新仍由 DSH 原生插件决定；已经进入历史的指令不会被改写。`AGENTS.md` 卡片可开启/关闭，并在弹窗中查看、编辑、撤销、保存或清空；关闭时文件改名为 `*.capinv-disabled`，开启时恢复原名，清空在保存后写入空文件。
 - 项目 MCP 暂不支持 OAuth，请使用 headers 或凭据模板。项目工具集修改只影响后续模型请求，不会撤回旧工具结果。
 - 全局 MCP 由 DSH 原生 mcp-manager 管理；其 OAuth 状态只读展示，清单不展示任何正文。
 
 ## 配置
 
-当前 profile 的 `data/capability-inventory/config.json` 保存项目 MCP 授权、全局停用 Skill 和项目停用 Skill；项目根的 `.dsh/mcp.json` 保存项目 MCP 定义。全局 MCP 定义由本插件通过 DSH 的 Settings API 写入 profile 的 `cordis.patch.yml` 中 `mcp-manager.servers`。卸载插件会停止项目连接和 Skill 过滤，并保留项目文件。
+当前 profile 的 `data/capability-inventory/config.json` 保存项目 MCP 授权、全局停用 Skill、项目停用 Skill 和全局停用工具；项目根的 `.dsh/mcp.json` 保存项目 MCP 定义。全局 MCP 定义由本插件通过 DSH 的 Settings API 写入 profile 的 `cordis.patch.yml` 中 `mcp-manager.servers`。卸载插件会停止项目连接和开关过滤，并保留项目文件。

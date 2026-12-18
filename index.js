@@ -3,7 +3,9 @@ import { ProjectMcpManager } from './src/project-manager.js'
 import { SkillAccess } from './src/skill-settings.js'
 import { GlobalMcpManager } from './src/global-mcp.js'
 import { buildGlobalInventory, buildSessionInventory } from './src/inventory.js'
+import { agentCandidatePaths, globalAgentPaths, readAgentFile, saveAgentFile, setAgentEnabled } from './src/agents.js'
 import { publicConfigSummary } from './src/project-file.js'
+import { ToolAccess } from './src/tool-access.js'
 import { errorMessage, isSkillName, pluginConfigPath, projectRootFor } from './src/util.js'
 
 export const name = 'capability-inventory'
@@ -63,10 +65,6 @@ async function sessionCwd(ctx, sessionId) {
   throw Object.assign(new Error('会话没有可用的工作目录'), { status: 409 })
 }
 
-async function resolveProject(ctx, sessionId) {
-  return projectRootFor(await sessionCwd(ctx, sessionId))
-}
-
 /** Host half: inventories, MCP management for global and project scopes, and skill switches. */
 export async function apply(ctx) {
   const trustStore = new TrustStore(pluginConfigPath(ctx))
@@ -75,6 +73,9 @@ export async function apply(ctx) {
   const skillAccess = new SkillAccess(ctx, trustStore)
   skillAccess.install()
   ctx.effect(() => () => skillAccess.dispose(), 'capability-inventory.skills')
+  const toolAccess = new ToolAccess(ctx, trustStore)
+  toolAccess.attach()
+  ctx.effect(() => () => toolAccess.dispose(), 'capability-inventory.tools')
   manager.attach()
   ctx.effect(() => () => manager.dispose(), 'capability-inventory.lifecycle')
 
@@ -106,11 +107,37 @@ export async function apply(ctx) {
         await skillAccess.setGlobalSkillEnabled(body.name, body.enabled)
         return sendJson(res, 200, { ok: true, data: { name: body.name, enabled: body.enabled } })
       }
+      if (method === 'POST' && parts.length === 2 && parts[0] === 'tools' && parts[1] === 'global') {
+        const body = await readBody(req)
+        if (typeof body.name !== 'string' || !body.name || body.name.length > 128 || body.name.startsWith('mcp__')) {
+          return fail(res, 400, 'INVALID_TOOL_NAME', '工具名称无效。')
+        }
+        if (typeof body.enabled !== 'boolean') return fail(res, 400, 'INVALID_REQUEST', 'enabled 必须是布尔值。')
+        const data = await toolAccess.setToolEnabled(body.name, body.enabled)
+        return sendJson(res, 200, { ok: true, data })
+      }
       if (method === 'GET' && parts.length === 2 && parts[0] === 'session') {
         const sessionId = parts[1]
         const data = await buildSessionInventory(ctx, manager, sessionId, skillAccess)
         data.globalMcp = await globalMcp.snapshot()
         return sendJson(res, 200, { ok: true, data })
+      }
+      if (parts[0] === 'agents' && parts.length === 2) {
+        const action = parts[1]
+        if (method === 'GET' && action === 'file') {
+          const data = await readAgentFile(url.searchParams.get('path'), globalAgentPaths())
+          return sendJson(res, 200, { ok: true, data })
+        }
+        if (method === 'PUT' && action === 'file') {
+          const body = await readBody(req)
+          const data = await saveAgentFile(body.path, body.content, globalAgentPaths())
+          return sendJson(res, 200, { ok: true, data })
+        }
+        if (method === 'POST' && action === 'toggle') {
+          const body = await readBody(req)
+          const data = await setAgentEnabled(body.path, body.enabled, globalAgentPaths())
+          return sendJson(res, 200, { ok: true, data })
+        }
       }
       if (parts[0] === 'global-mcp' && parts.length >= 2) {
         const action = parts[1]
@@ -131,7 +158,8 @@ export async function apply(ctx) {
       }
       if (parts.length >= 3 && parts[0] === 'session') {
         const sessionId = parts[1]
-        const root = await resolveProject(ctx, sessionId)
+        const cwd = await sessionCwd(ctx, sessionId)
+        const root = projectRootFor(cwd)
         manager.ensureProject(root)
         await manager.refreshProject(root).catch(() => {})
         const rest = parts.slice(2)
@@ -142,15 +170,33 @@ export async function apply(ctx) {
           await skillAccess.setProjectSkillEnabled(root, body.name, body.enabled)
           return sendJson(res, 200, { ok: true, data: { name: body.name, enabled: body.enabled } })
         }
+        if (rest[0] === 'agents' && rest.length === 2) {
+          const allowed = agentCandidatePaths(root, cwd)
+          const action = rest[1]
+          if (method === 'GET' && action === 'file') {
+            const data = await readAgentFile(url.searchParams.get('path'), allowed)
+            return sendJson(res, 200, { ok: true, data })
+          }
+          if (method === 'PUT' && action === 'file') {
+            const body = await readBody(req)
+            const data = await saveAgentFile(body.path, body.content, allowed)
+            return sendJson(res, 200, { ok: true, data })
+          }
+          if (method === 'POST' && action === 'toggle') {
+            const body = await readBody(req)
+            const data = await setAgentEnabled(body.path, body.enabled, allowed)
+            return sendJson(res, 200, { ok: true, data })
+          }
+        }
         if (rest[0] === 'project-mcp' && rest.length >= 2) {
           const action = rest[1]
-          if (method === 'GET' && action === 'copy-targets' && rest.length === 3) {
-            const data = await manager.copyTargets(root, rest[2])
+          if (method === 'GET' && action === 'copy-sources' && rest.length === 2) {
+            const data = await manager.copySources(root)
             return sendJson(res, 200, { ok: true, data })
           }
           if (method === 'POST' && action === 'copy' && rest.length === 2) {
             const body = await readBody(req)
-            const copied = await manager.copyServer(root, body.name, body.targets)
+            const copied = await manager.copyServerFrom(root, body.sourceRoot, body.name)
             return sendJson(res, 200, { ok: true, data: copied })
           }
           if (method === 'GET' && action === 'summary' && rest.length === 3) {

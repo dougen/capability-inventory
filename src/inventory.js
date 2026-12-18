@@ -1,6 +1,7 @@
 import { existsSync, promises as fs } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { agentCandidatePaths, disabledAgentPath, globalAgentsRoots } from './agents.js'
 import { BUILTIN_TOOLS } from './builtin-tools.js'
 import { publicToolName } from './project-manager.js'
 import {
@@ -37,8 +38,6 @@ function skillDirectorySource(filePath) {
   if (index !== -1) return raw.slice(0, index + 7)
   return raw.replace(/[\\/][^\\/]+$/, '')
 }
-const AGENT_FILE_NAMES = ['AGENTS.md', 'CLAUDE.md', 'AGENTS.local.md', 'CLAUDE.local.md']
-
 function baseName(p) {
   return String(p || '').replace(/\\/g, '/').split('/').filter(Boolean).pop() || String(p || '')
 }
@@ -114,6 +113,26 @@ function classifyTools(tools, status = 'registered') {
   return { builtin, plugin }
 }
 
+async function disabledToolNames(skillAccess) {
+  try {
+    return new Set(await skillAccess?.trustStore?.disabledTools?.() ?? [])
+  } catch {
+    return new Set()
+  }
+}
+
+function applyToolSettings(groups, disabled) {
+  for (const items of [groups.builtin, groups.plugin]) {
+    for (const item of items) {
+      item.enabled = !disabled.has(item.name)
+      item.toggleScope = 'tool'
+      if (!item.enabled) item.status = 'disabled'
+    }
+    items.sort((a, b) => a.name.localeCompare(b.name))
+  }
+  return groups
+}
+
 function skillsFromSnapshot(snapshot, {
   modelSurfaceAvailable = true,
   globalDisabled = new Set(),
@@ -178,22 +197,24 @@ async function promptItems(ctx, context) {
   }
 }
 
-function globalAgentsRoots() {
-  const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
-  const agentsHome = process.env.DSH_AGENTS_HOME || path.join(os.homedir(), '.agents')
-  return [path.join(dshHome, 'AGENTS.md'), path.join(agentsHome, 'AGENTS.md')]
-}
-
 async function globalAgentFiles() {
-  return globalAgentsRoots()
-    .filter(filePath => existsSync(filePath))
-    .map(filePath => ({
+  const items = []
+  for (const filePath of globalAgentsRoots()) {
+    const enabled = existsSync(filePath)
+    const disabled = !enabled && existsSync(disabledAgentPath(filePath))
+    if (!enabled && !disabled) continue
+    items.push({
       name: baseName(filePath),
-      status: 'present',
+      status: enabled ? 'present' : 'disabled',
       statusDetail: '',
       sourceKind: 'agents-global',
       source: filePath,
-    }))
+      path: filePath,
+      enabled,
+      editable: true,
+    })
+  }
+  return items
 }
 
 function globalMcpItems(ctx, allTools) {
@@ -226,7 +247,13 @@ function globalMcpItems(ctx, allTools) {
 
 export async function buildGlobalInventory(ctx, skillAccess) {
   const tools = hostTools(ctx)
-  const grouped = classifyTools(tools)
+  const disabledTools = await disabledToolNames(skillAccess)
+  const listedTools = [...tools]
+  const listedNames = new Set(tools.map(tool => tool.name))
+  for (const name of disabledTools) {
+    if (!name.startsWith(MCP_PREFIX) && !listedNames.has(name)) listedTools.push({ name })
+  }
+  const grouped = applyToolSettings(classifyTools(listedTools), disabledTools)
   const globalDisabled = new Set(skillAccess ? await skillAccess.globalDisabled() : [])
   const takeSkillSnapshot = options => skillAccess ? skillAccess.rawSnapshot(options) : ctx.get('skills').snapshot(options)
   // Use a neutral, non-project cwd. Live Agent scopes are included because some
@@ -326,41 +353,39 @@ async function agentsItems(events, cwd, root) {
   for (const record of injected.values()) {
     const resolved = resolveDisplayedPath(record.path, root)
     seen.add(normalizeForCompare(resolved))
-    const exists = existsSync(resolved)
-    const matches = exists ? await fileMatchesDigest(resolved, record.digest) : false
+    const enabled = existsSync(resolved)
+    const disabled = !enabled && existsSync(disabledAgentPath(resolved))
+    const matches = enabled ? await fileMatchesDigest(resolved, record.digest) : false
     items.push({
       name: baseName(record.path),
-      status: !exists ? 'removed-disk' : matches ? 'injected' : 'changed-disk',
+      status: enabled ? (matches ? 'injected' : 'changed-disk') : disabled ? 'disabled' : 'removed-disk',
       statusDetail: '',
       sourceKind: isInside(root, resolved) ? 'agents-project' : 'agents-global',
       source: record.path,
+      path: resolved,
+      enabled,
+      editable: enabled || disabled,
     })
   }
   // Candidate files that exist now but are absent from the durable injection record.
-  const candidates = []
-  for (const file of globalAgentsRoots()) candidates.push(file)
-  let dir = path.resolve(root)
-  const stop = path.resolve(cwd)
-  for (;;) {
-    for (const name of AGENT_FILE_NAMES) candidates.push(path.join(dir, name))
-    if (normalizeForCompare(dir) === normalizeForCompare(stop)) break
-    const rel = path.relative(dir, stop)
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) break
-    dir = path.join(dir, rel.split(path.sep)[0])
-  }
-  for (const filePath of candidates) {
-    if (!existsSync(filePath)) continue
+  for (const filePath of agentCandidatePaths(root, cwd)) {
     if (seen.has(normalizeForCompare(filePath))) continue
+    const enabled = existsSync(filePath)
+    const disabled = !enabled && existsSync(disabledAgentPath(filePath))
+    if (!enabled && !disabled) continue
     const display = isInside(root, filePath) ? path.relative(root, filePath).replace(/\\/g, '/') : filePath
     items.push({
       name: baseName(filePath),
-      status: 'pending-disk',
+      status: enabled ? 'pending-disk' : 'disabled',
       statusDetail: '',
       sourceKind: isInside(root, filePath) ? 'agents-project' : 'agents-global',
       source: display,
+      path: filePath,
+      enabled,
+      editable: true,
     })
   }
-  const order = { injected: 0, 'changed-disk': 1, 'pending-disk': 2, 'removed-disk': 3 }
+  const order = { injected: 0, 'changed-disk': 1, 'pending-disk': 2, disabled: 3, 'removed-disk': 4 }
   return items.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9) || a.source.localeCompare(b.source))
 }
 
@@ -398,7 +423,22 @@ export async function buildSessionInventory(ctx, manager, sessionId, skillAccess
   const actualTools = agentTools(ctx, agent)
   const actualNames = new Set(actualTools.map(tool => tool.name))
   const host = hostTools(ctx)
-  const toolGroups = classifyTools(actualTools, 'active')
+  const disabledTools = await disabledToolNames(skillAccess)
+  const toolsForGroups = [...actualTools]
+  const listedNames = new Set(toolsForGroups.map(tool => tool.name))
+  for (const tool of host) {
+    if (!listedNames.has(tool.name) && disabledTools.has(tool.name)) {
+      toolsForGroups.push(tool)
+      listedNames.add(tool.name)
+    }
+  }
+  for (const name of disabledTools) {
+    if (!name.startsWith(MCP_PREFIX) && !listedNames.has(name)) {
+      toolsForGroups.push({ name })
+      listedNames.add(name)
+    }
+  }
+  const toolGroups = applyToolSettings(classifyTools(toolsForGroups, 'active'), disabledTools)
 
   let skillSnapshot = { skills: [], complete: true }
   if (agent) {
