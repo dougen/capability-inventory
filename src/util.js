@@ -92,8 +92,32 @@ export function userHome() {
   return os.homedir()
 }
 
+function userDataRoot(envName, defaultDirectory) {
+  const configured = process.env[envName]
+  const value = configured !== undefined && configured.trim().length > 0
+    ? configured
+    : path.join(os.homedir(), defaultDirectory)
+  if (value === '~') return os.homedir()
+  if (value.startsWith('~/') || value.startsWith('~\\')) return path.resolve(path.join(os.homedir(), value.slice(2)))
+  return path.resolve(value)
+}
+
+export function dshHomeRoot() {
+  return userDataRoot('DSH_HOME', '.dsh')
+}
+
+export function agentsHomeRoot() {
+  return userDataRoot('DSH_AGENTS_HOME', '.agents')
+}
+
 export function resolveDisplayedPath(displayPath, projectRoot) {
   if (!displayPath) return displayPath
+  for (const [prefix, root] of [['$DSH_HOME', dshHomeRoot()], ['$DSH_AGENTS_HOME', agentsHomeRoot()]]) {
+    if (displayPath === prefix) return root
+    if (displayPath.startsWith(`${prefix}/`) || displayPath.startsWith(`${prefix}\\`)) {
+      return path.join(root, displayPath.slice(prefix.length + 1))
+    }
+  }
   if (displayPath === '~') return os.homedir()
   if (displayPath.startsWith('~/') || displayPath.startsWith('~\\')) {
     return path.join(os.homedir(), displayPath.slice(2))

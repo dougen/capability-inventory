@@ -10,8 +10,10 @@ import { SkillAccess } from '../src/skill-settings.js'
 import { GlobalMcpManager } from '../src/global-mcp.js'
 import {
   deleteProjectServer,
+  publicConfigSummary,
   putProjectServer,
   readProjectFile,
+  readRawEntryForEdit,
   projectMcpPath,
   validateServerEntry,
 } from '../src/project-file.js'
@@ -90,6 +92,53 @@ test('project MCP file validates entries independently and enforces revisions', 
     assert.ok(deleted.revision)
     const final = await readProjectFile(root, ctx)
     assert.equal(final.entries.some(e => e.name === 'new-one'), false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('project MCP preserves __proto__ as an own server entry across write, read and delete', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-proto-'))
+  try {
+    const ctx = { get: () => undefined }
+    const entry = { transport: 'stdio', command: 'node', args: ['server.mjs'], enabled: true }
+    await putProjectServer(root, ctx, '__proto__', entry)
+    const written = JSON.parse(await readFile(projectMcpPath(root), 'utf8'))
+    assert.equal(Object.hasOwn(written.mcpServers, '__proto__'), true)
+    assert.deepEqual(written.mcpServers['__proto__'], entry)
+    assert.equal(Object.getPrototypeOf(written.mcpServers), Object.prototype)
+
+    const edit = await readRawEntryForEdit(root, '__proto__')
+    assert.deepEqual(edit.entry, entry)
+    await deleteProjectServer(root, '__proto__', edit.revision)
+    const after = JSON.parse(await readFile(projectMcpPath(root), 'utf8'))
+    assert.equal(Object.hasOwn(after.mcpServers, '__proto__'), false)
+    await assert.rejects(() => readRawEntryForEdit(root, '__proto__'), /已不存在/)
+    await assert.rejects(() => deleteProjectServer(root, '__proto__'), /已不存在/)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('project MCP keeps non-object invalid servers available for editing', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-invalid-entry-'))
+  try {
+    const ctx = { get: () => undefined }
+    const filePath = projectMcpPath(root)
+    await mkdir(path.dirname(filePath), { recursive: true })
+    await writeFile(filePath, JSON.stringify({
+      mcpServers: { text: 'oops', list: ['item'], empty: null, count: 3 },
+    }), 'utf8')
+    const read = await readProjectFile(root, ctx)
+    assert.equal(read.fileError, null)
+    for (const entry of read.entries) assert.equal(entry.ok, false)
+    for (const [name, raw] of [['text', 'oops'], ['list', ['item']], ['empty', null], ['count', 3]]) {
+      const edit = await readRawEntryForEdit(root, name)
+      assert.deepEqual(edit.entry, raw)
+      assert.ok(edit.revision)
+      assert.doesNotThrow(() => publicConfigSummary(edit.entry))
+    }
+    await assert.rejects(() => readRawEntryForEdit(root, 'missing'), /已不存在/)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -229,29 +278,74 @@ test('SkillAccess uses unwrapped original methods and cleans up stale wrappers a
   assert.equal((await service.snapshot()).skills.length, 2)
 })
 
-test('GlobalMcpManager adds, edits, toggles and deletes through the native settings document', async () => {
+function createSettingsHarness({ base = {}, user = {} } = {}) {
   let revision = 0
-  let servers = {}
+  let baseServers = structuredClone(base)
+  let userServers = structuredClone(user)
   const settings = {
     describe() {
-      return [{ ns: 'mcp-manager', revision, value: { servers: structuredClone(servers) } }]
+      return [{
+        ns: 'mcp-manager',
+        revision,
+        value: { servers: structuredClone({ ...baseServers, ...userServers }) },
+        base: { servers: structuredClone(baseServers) },
+        user: { servers: structuredClone(userServers) },
+      }]
     },
-    async replace(ns, section, expected) {
+    async mutate(ns, ops, expected) {
       if (ns !== 'mcp-manager') throw new Error('unexpected namespace')
       if (expected !== undefined && expected !== revision) {
         throw Object.assign(new Error('stale revision'), { name: 'SettingsConflictError' })
       }
-      servers = structuredClone(section.servers)
+      const next = structuredClone(userServers)
+      for (const op of ops) {
+        if (op.path[0] !== 'servers' || op.path.length !== 2) throw new Error('unexpected path')
+        const name = op.path[1]
+        if (op.op === 'set') {
+          Object.defineProperty(next, name, {
+            value: structuredClone(op.value),
+            enumerable: true,
+            configurable: true,
+            writable: true,
+          })
+        } else {
+          if (Object.hasOwn(baseServers, name)) {
+            Object.defineProperty(next, name, {
+              value: structuredClone(baseServers[name]),
+              enumerable: true,
+              configurable: true,
+              writable: true,
+            })
+          } else {
+            delete next[name]
+          }
+        }
+      }
+      userServers = next
       revision += 1
     },
   }
-  const ctx = {
+  return {
+    settings,
+    state: () => ({ revision, base: baseServers, user: userServers }),
+  }
+}
+
+function globalManagerContext(settings) {
+  return {
     get(name) {
       if (name === 'settings') return settings
       if (name === 'mcpManager') return { list: () => [{ name: 'alpha', status: { state: 'connected', toolCount: 1 } }] }
       if (name === 'tools') return { getAll: () => [{ name: 'mcp__alpha__one' }] }
       return undefined
     },
+  }
+}
+
+test('GlobalMcpManager adds, edits, toggles and deletes through the native settings document', async () => {
+  const harness = createSettingsHarness()
+  const ctx = {
+    ...globalManagerContext(harness.settings),
   }
   const manager = new GlobalMcpManager(ctx)
   const entry = { transport: 'stdio', command: 'node', args: ['server.mjs'], env: {}, enabled: true, toolLoading: 'eager' }
@@ -274,4 +368,43 @@ test('GlobalMcpManager adds, edits, toggles and deletes through the native setti
   assert.equal(removed.revision, 3)
   assert.deepEqual(removed.servers, [])
   await assert.rejects(() => manager.deleteServer('missing', 3), /不存在或不可编辑/)
+})
+
+test('GlobalMcpManager protects inherited entries from deletion while editing targeted entries', async () => {
+  const baseEntry = { transport: 'stdio', command: 'node', args: ['base.mjs'], enabled: true }
+  const otherBase = { transport: 'stdio', command: 'node', args: ['other.mjs'], enabled: true }
+  const customEntry = { transport: 'stdio', command: 'node', args: ['custom.mjs'], enabled: true }
+  const harness = createSettingsHarness({
+    base: { builtin: baseEntry, otherBase },
+    user: { custom: customEntry },
+  })
+  const manager = new GlobalMcpManager(globalManagerContext(harness.settings))
+  const before = await manager.snapshot()
+  assert.equal(before.servers.find(server => server.name === 'builtin').inherited, true)
+  assert.equal(before.servers.find(server => server.name === 'custom').inherited, false)
+  await assert.rejects(
+    () => manager.deleteServer('builtin', before.revision),
+    error => error.code === 'INHERITED_SERVER' && /继承配置/.test(error.message),
+  )
+  assert.equal(harness.state().revision, before.revision)
+  assert.equal(Object.hasOwn(harness.state().user, 'builtin'), false)
+
+  const toggled = await manager.putServer('builtin', { ...baseEntry, enabled: false }, before.revision)
+  assert.equal(toggled.revision, before.revision + 1)
+  assert.deepEqual(Object.keys(harness.state().user).sort(), ['builtin', 'custom'])
+  const builtin = toggled.servers.find(server => server.name === 'builtin')
+  assert.equal(builtin.enabled, false)
+  assert.equal(builtin.inherited, true)
+
+  const removed = await manager.deleteServer('custom', toggled.revision)
+  assert.equal(removed.servers.some(server => server.name === 'custom'), false)
+  assert.equal(removed.servers.find(server => server.name === 'builtin').enabled, false)
+
+  const withProto = await manager.putServer('__proto__', { transport: 'stdio', command: 'node' }, removed.revision)
+  assert.equal(Object.hasOwn(harness.state().user, '__proto__'), true)
+  assert.equal(withProto.servers.some(server => server.name === '__proto__'), true)
+  const afterProto = await manager.deleteServer('__proto__', withProto.revision)
+  assert.equal(Object.hasOwn(harness.state().user, '__proto__'), false)
+  assert.equal(afterProto.servers.some(server => server.name === '__proto__'), false)
+  await assert.rejects(() => manager.rawEntryForEdit('__proto__'), /不存在或不可编辑/)
 })

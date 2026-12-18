@@ -1,16 +1,13 @@
 import { existsSync } from 'node:fs'
 import { promises as fs } from 'node:fs'
-import os from 'node:os'
 import path from 'node:path'
-import { normalizeForCompare } from './util.js'
+import { agentsHomeRoot, dshHomeRoot, normalizeForCompare } from './util.js'
 
 export const AGENT_FILE_NAMES = ['AGENTS.md', 'CLAUDE.md', 'AGENTS.local.md', 'CLAUDE.local.md']
 export const DISABLED_SUFFIX = '.capinv-disabled'
 
 export function globalAgentsRoots() {
-  const dshHome = process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
-  const agentsHome = process.env.DSH_AGENTS_HOME || path.join(os.homedir(), '.agents')
-  return [path.join(dshHome, 'AGENTS.md'), path.join(agentsHome, 'AGENTS.md')]
+  return [path.join(dshHomeRoot(), 'AGENTS.md'), path.join(agentsHomeRoot(), 'AGENTS.md')]
 }
 
 export function disabledAgentPath(filePath) {

@@ -82,19 +82,20 @@ export function validateServerEntry(ctx, name, entry) {
 }
 
 export function publicConfigSummary(config) {
-  if (config.transport === 'stdio') {
+  const raw = isRecord(config) ? config : {}
+  if (raw.transport === 'stdio') {
     return {
       transport: 'stdio',
-      command: config.command,
-      args: Array.isArray(config.args) ? [...config.args] : [],
-      cwd: config.cwd || '',
-      envKeys: isRecord(config.env) ? Object.keys(config.env) : [],
+      command: raw.command,
+      args: Array.isArray(raw.args) ? [...raw.args] : [],
+      cwd: raw.cwd || '',
+      envKeys: isRecord(raw.env) ? Object.keys(raw.env) : [],
     }
   }
   return {
     transport: 'streamable-http',
-    url: config.url,
-    headerKeys: isRecord(config.headers) ? Object.keys(config.headers) : [],
+    url: raw.url,
+    headerKeys: isRecord(raw.headers) ? Object.keys(raw.headers) : [],
   }
 }
 
@@ -183,7 +184,12 @@ export async function putProjectServer(projectRoot, ctx, name, entry, expectedRe
   const { parsed } = await readRawForWrite(filePath, expectedRevision)
   const stored = { ...entry }
   if (stored.enabled === undefined) stored.enabled = true
-  parsed.mcpServers[name] = stored
+  Object.defineProperty(parsed.mcpServers, name, {
+    value: stored,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  })
   await atomicWriteJson(filePath, parsed, 0o644)
   return {
     revision: sha256(await fs.readFile(filePath, 'utf8')),
@@ -195,7 +201,7 @@ export async function putProjectServer(projectRoot, ctx, name, entry, expectedRe
 export async function deleteProjectServer(projectRoot, name, expectedRevision) {
   const filePath = projectMcpPath(projectRoot)
   const { parsed } = await readRawForWrite(filePath, expectedRevision)
-  if (!(name in parsed.mcpServers)) throw new ProjectMcpFileError('该 server 已不存在。', 'NOT_FOUND')
+  if (!Object.hasOwn(parsed.mcpServers, name)) throw new ProjectMcpFileError('该 server 已不存在。', 'NOT_FOUND')
   delete parsed.mcpServers[name]
   await atomicWriteJson(filePath, parsed, 0o644)
   return { revision: sha256(await fs.readFile(filePath, 'utf8')) }
@@ -205,7 +211,7 @@ export async function readRawEntryForEdit(projectRoot, name) {
   const filePath = projectMcpPath(projectRoot)
   const text = await fs.readFile(filePath, 'utf8')
   const parsed = parseWritable(text)
+  if (!Object.hasOwn(parsed.mcpServers, name)) throw new ProjectMcpFileError('该 server 已不存在。', 'NOT_FOUND')
   const entry = parsed.mcpServers[name]
-  if (!isRecord(entry)) throw new ProjectMcpFileError('该 server 已不存在。', 'NOT_FOUND')
   return { entry, revision: sha256(text) }
 }

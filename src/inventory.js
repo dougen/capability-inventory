@@ -84,6 +84,46 @@ function hostTools(ctx) {
   }
 }
 
+async function registeredTools(ctx) {
+  const service = (() => {
+    try { return ctx.get('tools') } catch { return undefined }
+  })()
+  const found = new Map()
+  const add = (list, include = () => true) => {
+    for (const tool of list ?? []) {
+      if (tool && typeof tool.name === 'string' && include(tool) && !found.has(tool.name)) found.set(tool.name, tool)
+    }
+  }
+  try { add(service?.getAll?.()) } catch {}
+  const liveAgents = (() => {
+    try { return ctx.get('agents')?.list?.() ?? [] } catch { return [] }
+  })()
+  for (const agent of liveAgents) {
+    // Project MCP tools are registered on the Agent context; they are not host-global tools.
+    try { add(service?.getAll?.(agent), tool => !tool.name.startsWith(MCP_PREFIX)) } catch {}
+  }
+  const presets = (() => {
+    try { return ctx.get('agentPresets') } catch { return undefined }
+  })()
+  if (presets?.list && presets?.acquireScope) {
+    let declared = []
+    try { declared = await presets.list() } catch {}
+    for (const preset of Array.isArray(declared) ? declared : []) {
+      if (!preset || typeof preset.id !== 'string') continue
+      let lease
+      try {
+        lease = await presets.acquireScope(preset.id)
+        add(service?.getAll?.(lease?.key))
+      } catch {
+        // A preset without a usable tool root contributes no tools.
+      } finally {
+        try { await lease?.[Symbol.asyncDispose]?.() } catch {}
+      }
+    }
+  }
+  return [...found.values()]
+}
+
 function agentTools(ctx, agent) {
   if (!agent) return []
   try {
@@ -246,7 +286,7 @@ function globalMcpItems(ctx, allTools) {
 }
 
 export async function buildGlobalInventory(ctx, skillAccess) {
-  const tools = hostTools(ctx)
+  const tools = await registeredTools(ctx)
   const disabledTools = await disabledToolNames(skillAccess)
   const listedTools = [...tools]
   const listedNames = new Set(tools.map(tool => tool.name))

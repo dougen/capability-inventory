@@ -28,7 +28,7 @@ function notFoundError() {
 
 function settingsService(ctx) {
   const settings = ctx.get?.('settings')
-  if (!settings?.describe || !settings?.replace) throw new Error('DSH settings 服务不可用。')
+  if (!settings?.describe || !settings?.mutate) throw new Error('DSH settings 服务不可用。')
   return settings
 }
 
@@ -75,6 +75,10 @@ function mcpToolNames(tools, serverName) {
     .filter(tool => typeof tool.name === 'string' && tool.name.startsWith(`${MCP_PREFIX}${serverName}__`))
     .map(tool => tool.name)
     .sort()
+}
+
+function serverEntries(value) {
+  return isRecord(value?.servers) ? value.servers : {}
 }
 
 export function validateGlobalServerEntry(ctx, name, entry) {
@@ -162,6 +166,7 @@ export class GlobalMcpManager {
       return { revision: 0, servers: [], error: errorMessage(error) }
     }
     const entries = isRecord(row.value?.servers) ? row.value.servers : {}
+    const inheritedEntries = serverEntries(row.base)
     const views = new Map(managedServers(this.ctx).map(view => [view.name, view]))
     const tools = hostTools(this.ctx)
     const servers = Object.entries(entries).map(([name, raw]) => {
@@ -178,6 +183,7 @@ export class GlobalMcpManager {
         status,
         error: view?.status?.lastError || '',
         toolLoading: entry.toolLoading === 'on-demand' ? 'on-demand' : 'eager',
+        inherited: Object.hasOwn(inheritedEntries, name),
         tools: mcpToolNames(tools, name).map(toolName => ({
           name: toolName,
           status: status.code === 'connected' ? 'visible' : 'unavailable',
@@ -190,6 +196,7 @@ export class GlobalMcpManager {
 
   async rawEntryForEdit(name) {
     const { row, entries } = await this.current()
+    if (!Object.hasOwn(entries, name)) throw notFoundError()
     const entry = entries[name]
     if (!isRecord(entry)) throw notFoundError()
     return { entry: structuredClone(entry), revision: row.revision }
@@ -201,9 +208,10 @@ export class GlobalMcpManager {
     const settings = settingsService(this.ctx)
     const { row, entries } = await this.current()
     if (expectedRevision !== undefined && expectedRevision !== row.revision) throw conflictError()
-    const next = { ...entries, [name]: entry }
     try {
-      await settings.replace(SETTINGS_NAMESPACE, { servers: next }, row.revision)
+      await settings.mutate(SETTINGS_NAMESPACE, [
+        { op: 'set', path: ['servers', name], value: entry },
+      ], row.revision)
     } catch (error) {
       if (error?.name === 'SettingsConflictError') throw conflictError()
       throw invalidConfig(errorMessage(error))
@@ -215,11 +223,14 @@ export class GlobalMcpManager {
     const settings = settingsService(this.ctx)
     const { row, entries } = await this.current()
     if (!Object.hasOwn(entries, name)) throw notFoundError()
+    if (Object.hasOwn(serverEntries(row.base), name)) {
+      throw pluginError('该全局 MCP server 来自继承配置，无法在此删除；可将其停用。', 409, 'INHERITED_SERVER')
+    }
     if (expectedRevision !== undefined && expectedRevision !== row.revision) throw conflictError()
-    const next = { ...entries }
-    delete next[name]
     try {
-      await settings.replace(SETTINGS_NAMESPACE, { servers: next }, row.revision)
+      await settings.mutate(SETTINGS_NAMESPACE, [
+        { op: 'unset', path: ['servers', name] },
+      ], row.revision)
     } catch (error) {
       if (error?.name === 'SettingsConflictError') throw conflictError()
       throw invalidConfig(errorMessage(error))

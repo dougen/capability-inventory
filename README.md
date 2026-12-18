@@ -25,7 +25,8 @@ The Global sub-tab under MCP supports adding, editing, enabling, disabling and d
 
 - **Add server**: enter a name, transport (`stdio` or `streamable-http`), command or URL, arguments, environment, headers, timeouts and tool loading; the Advanced tab edits the raw JSON directly.
 - **Enable / disable**: toggles the native entry’s `enabled` flag; DSH’s mcp-manager handles connecting, disconnecting and reconnecting.
-- **Edit / delete**: updates or removes the native entry and checks concurrent changes through the Settings revision.
+- **Edit / delete**: updates native entries or removes entries defined in this profile, checking concurrent changes through the Settings revision.
+- Entries inherited from a host composition layer can be edited or disabled. Settings overrides cannot remove lower-layer entries, so their cards are marked inherited and cannot be deleted here.
 - Global definitions are written through DSH’s native `mcp-manager` Settings into the profile’s `cordis.patch.yml`; DSH owns connection, reconnection and OAuth. The plugin keeps no separate copy of global configuration.
 
 ## Project MCP
@@ -60,7 +61,7 @@ An invalid project server shows only the “Invalid configuration” status on i
 - Tools: built-in versus plugin attribution is name-based; the registry does not expose the owning plugin package. MCP tools are listed under their MCP server.
 - Tool cards have a global switch. Turning a tool off removes it from later model requests’ tool declarations and denies calls, while the card stays listed as Disabled. The reserved `run_code` entry cannot be hidden by a restriction and is blocked by an execution guard instead.
 - On-demand MCP tools are listed when known; the plugin does not start temporary probes just to enumerate names.
-- `AGENTS.md`: the session page uses durable injection records and marks disk changes, but DSH remains responsible for when it refreshes instructions. Already-injected history is never rewritten. AGENTS.md cards can be switched on/off and opened in a dialog to view, edit, undo, save or clear; switching off renames the file to `*.capinv-disabled`, switching on restores the original name, and clearing writes an empty file on save.
+- `AGENTS.md`: the session page uses durable injection records and marks disk changes, but DSH remains responsible for when it refreshes instructions. Already-injected history is never rewritten. AGENTS.md cards can be switched on/off and opened in a dialog to view, edit, undo, save or clear; switching off renames the file to `*.capinv-disabled`, switching on restores the original name, clearing asks for confirmation, and saving writes the empty file.
 - Project MCP does not support OAuth yet; use headers or credential templates. Changing a project MCP tool set affects later model requests, not old tool results.
 - Global MCP is owned by DSH’s native mcp-manager; its OAuth status is display-only here, and the inventory never displays content.
 

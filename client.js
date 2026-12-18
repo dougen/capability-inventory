@@ -19,10 +19,13 @@ window.__ModuleLoader__.load({
         globalMcp: '全局 MCP', globalMcpSub: '由 DSH 原生 mcp-manager 管理，对所有会话生效。',
         globalMcpSource: 'DSH 全局配置', globalEditTitleNew: '添加全局 MCP server', globalEditTitle: '编辑全局 MCP server',
         globalDeleteConfirm: '删除后将移除这个全局 MCP server 并断开连接。是否继续？',
+        inheritedServer: '继承配置，不可删除',
+        inheritedServerHint: '该 server 来自宿主继承配置，无法在此删除；可通过开关将其停用。',
         currentProject: '当前项目',
         projectMcp: '项目 MCP', projectMcpSub: '配置保存在项目根的 .dsh/mcp.json；仅当前会话所属项目可编辑。',
         addServer: '添加 server', edit: '编辑', delete: '删除', authorize: '待授权 · 查看并授权', authorizeShort: '授权',
         view: '查看', undo: '撤销', clear: '清空', agentsFileContent: 'AGENTS.md 内容',
+        clearConfirmTitle: '确认清空 AGENTS.md', clearConfirm: '清空后保存将写入空文件。是否继续？', clearConfirmAction: '确认清空',
         enableAgent: '开启 AGENTS.md', disableAgent: '关闭 AGENTS.md',
         enableTool: '开启工具', disableTool: '关闭工具',
         copyFromExisting: '从已有 MCP 复制', copyLead: '选择其他项目中已配置的 MCP server，复制到当前项目并自动授权该配置。',
@@ -77,10 +80,13 @@ window.__ModuleLoader__.load({
         globalMcp: 'Global MCP', globalMcpSub: 'Managed by DSH’s native mcp-manager and shared by all sessions.',
         globalMcpSource: 'DSH global config', globalEditTitleNew: 'Add global MCP server', globalEditTitle: 'Edit global MCP server',
         globalDeleteConfirm: 'Deleting removes this global MCP server and disconnects it. Continue?',
+        inheritedServer: 'Inherited; cannot delete',
+        inheritedServerHint: 'This server comes from inherited host configuration and cannot be deleted here; use the switch to disable it.',
         currentProject: 'Current project',
         projectMcp: 'Project MCP', projectMcpSub: 'Stored at the project root in .dsh/mcp.json; editable only for the current session’s project.',
         addServer: 'Add server', edit: 'Edit', delete: 'Delete', authorize: 'Authorization required · Review and authorize', authorizeShort: 'Authorize',
         view: 'View', undo: 'Undo', clear: 'Clear', agentsFileContent: 'AGENTS.md content',
+        clearConfirmTitle: 'Confirm clearing AGENTS.md', clearConfirm: 'The empty file is written after you save. Continue clearing?', clearConfirmAction: 'Clear',
         enableAgent: 'Enable AGENTS.md', disableAgent: 'Disable AGENTS.md',
         enableTool: 'Enable tool', disableTool: 'Disable tool',
         copyFromExisting: 'Copy from existing MCP', copyLead: 'Choose an MCP server configured in another project to copy into this project and authorize automatically.',
@@ -212,6 +218,10 @@ window.__ModuleLoader__.load({
       const clean = String(filePath || '').replace(/[\\/]+$/, '')
       const index = Math.max(clean.lastIndexOf('\\'), clean.lastIndexOf('/'))
       return index >= 0 ? clean.slice(index + 1) : clean
+    }
+
+    function isPlainRecord(value) {
+      return value !== null && typeof value === 'object' && !Array.isArray(value)
     }
 
     function sourceLabel(t, item) {
@@ -652,6 +662,7 @@ window.__ModuleLoader__.load({
       const [value, setValue] = useState('')
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
+      const [confirmingClear, setConfirmingClear] = useState(false)
       useEffect(() => {
         let alive = true
         setError('')
@@ -694,34 +705,46 @@ window.__ModuleLoader__.load({
       }
       function clear() {
         if (busy || original === null) return
+        setConfirmingClear(true)
+      }
+      function clearConfirmed() {
+        setConfirmingClear(false)
         setError('')
         setValue('')
       }
-      return h(Dialog, { title: item.name || 'AGENTS.md', onClose, fixed: true, className: 'ci-dialog-agents' },
-        h('div', { className: 'ci-agent-editor' },
-          h('p', { className: 'ci-agent-path', title: item.path || item.source || '' }, item.path || item.source || ''),
-          loading ? h('p', { className: 'ci-agent-loading' }, t.loading) : null,
-          original !== null
-            ? h('textarea', {
-              className: 'ci-textarea ci-agent-content',
-              'aria-label': t.agentsFileContent,
-              spellCheck: false,
-              value,
-              disabled: busy,
-              onChange: event => setValue(event.target.value),
-            })
-            : null,
-          error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
-          h('div', { className: 'ci-agent-actions' },
-            h('button', {
-              type: 'button',
-              className: 'ci-btn ci-btn-danger',
-              disabled: busy || original === null || value === '',
-              onClick: clear,
-            }, t.clear),
-            h('span', { className: 'ci-agent-actions-spacer' }),
-            h('button', { type: 'button', className: 'ci-btn', disabled: busy || !dirty, onClick: undo }, t.undo),
-            h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !dirty, onClick: save }, busy ? t.loading : t.save))))
+      return h(React.Fragment, null,
+        h(Dialog, { title: item.name || 'AGENTS.md', onClose, fixed: true, className: 'ci-dialog-agents' },
+          h('div', { className: 'ci-agent-editor' },
+            h('p', { className: 'ci-agent-path', title: item.path || item.source || '' }, item.path || item.source || ''),
+            loading ? h('p', { className: 'ci-agent-loading' }, t.loading) : null,
+            original !== null
+              ? h('textarea', {
+                className: 'ci-textarea ci-agent-content',
+                'aria-label': t.agentsFileContent,
+                spellCheck: false,
+                value,
+                disabled: busy,
+                onChange: event => setValue(event.target.value),
+              })
+              : null,
+            error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
+            h('div', { className: 'ci-agent-actions' },
+              h('button', {
+                type: 'button',
+                className: 'ci-btn ci-btn-danger',
+                disabled: busy || original === null || value === '',
+                onClick: clear,
+              }, t.clear),
+              h('span', { className: 'ci-agent-actions-spacer' }),
+              h('button', { type: 'button', className: 'ci-btn', disabled: busy || !dirty, onClick: undo }, t.undo),
+              h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !dirty, onClick: save }, busy ? t.loading : t.save)))),
+        confirmingClear
+          ? h(Dialog, { title: t.clearConfirmTitle, onClose: () => setConfirmingClear(false) },
+            h('p', { className: 'ci-dialog-lead' }, t.clearConfirm),
+            h('div', { className: 'ci-dialog-actions' },
+              h('button', { type: 'button', className: 'ci-btn', onClick: () => setConfirmingClear(false) }, t.cancel),
+              h('button', { type: 'button', className: 'ci-btn ci-btn-danger', onClick: clearConfirmed }, t.clearConfirmAction)))
+          : null)
     }
 
     function AuthDialog({ sessionId, name, t, onClose, onDone }) {
@@ -762,18 +785,29 @@ window.__ModuleLoader__.load({
     }
 
     function KeyValueRows({ label, value, onChange, t }) {
-      const entries = Object.entries(value || {})
-      const update = next => onChange(Object.fromEntries(next.filter(([k]) => k.trim())))
+      const [rows, setRows] = useState(() => Object.entries(value || {}))
+      const emitted = useRef(null)
+      useEffect(() => {
+        if (emitted.current === value) return
+        emitted.current = null
+        setRows(Object.entries(value || {}))
+      }, [value])
+      const update = next => {
+        setRows(next)
+        const nextValue = Object.fromEntries(next.filter(([key]) => key.trim()))
+        emitted.current = nextValue
+        onChange(nextValue)
+      }
       return h('div', { className: 'ci-field ci-field-full' },
         h('span', { className: 'ci-label' }, label),
-        h('div', { className: 'ci-kv-list' }, entries.map(([key, val], index) =>
+        h('div', { className: 'ci-kv-list' }, rows.map(([key, val], index) =>
           h('div', { key: index, className: 'ci-kv-row' },
             h('input', { className: 'ci-input', 'aria-label': `${label} ${t.key} ${index + 1}`, placeholder: t.key, value: key,
-              onChange: e => update(entries.map((pair, i) => i === index ? [e.target.value, pair[1]] : pair)) }),
+              onChange: e => update(rows.map((pair, i) => i === index ? [e.target.value, pair[1]] : pair)) }),
             h('input', { className: 'ci-input', type: 'password', autoComplete: 'off', 'aria-label': `${label} ${t.value} ${index + 1}`, placeholder: t.value, value: val,
-              onChange: e => update(entries.map((pair, i) => i === index ? [pair[0], e.target.value] : pair)) }),
-            h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => update(entries.filter((_, i) => i !== index)) }, t.removeRow)))),
-        h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => update([...entries, ['', '']]) }, t.addRow))
+              onChange: e => update(rows.map((pair, i) => i === index ? [pair[0], e.target.value] : pair)) }),
+            h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => update(rows.filter((_, i) => i !== index)) }, t.removeRow)))),
+        h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => update([...rows, ['', '']]) }, t.addRow))
     }
 
     function ServerEditor({ scope = 'project', sessionId, projectRoot = '', initial, t, onClose, onDone }) {
@@ -786,14 +820,16 @@ window.__ModuleLoader__.load({
         : (isNew ? t.editTitleNew : t.editTitle)
       const defaultCwd = !isGlobal && projectPath ? projectPath : ''
       const withDefaultCwd = value => {
-        if (!defaultCwd || !value || typeof value !== 'object' || value.transport !== 'stdio' || value.cwd) return value
+        if (!defaultCwd || !isPlainRecord(value) || value.transport !== 'stdio' || value.cwd) return value
         return { ...value, cwd: defaultCwd }
       }
+      const rawInitial = initial.entry
+      const initialIsRecord = isPlainRecord(rawInitial)
       const [name, setName] = useState(initial.name || '')
-      const [entry, setEntry] = useState(() => withDefaultCwd(initial.entry))
+      const [entry, setEntry] = useState(() => initialIsRecord ? withDefaultCwd(rawInitial) : {})
       const [revision, setRevision] = useState(initial.revision)
-      const [mode, setMode] = useState('simple')
-      const [jsonText, setJsonText] = useState(() => JSON.stringify(withDefaultCwd(initial.entry), null, 2))
+      const [mode, setMode] = useState(initialIsRecord ? 'simple' : 'advanced')
+      const [jsonText, setJsonText] = useState(() => JSON.stringify(withDefaultCwd(rawInitial), null, 2))
       const [error, setError] = useState(initial.error || '')
       const [busy, setBusy] = useState(false)
       const set = patch => setEntry(prev => ({ ...prev, ...patch }))
@@ -840,13 +876,18 @@ window.__ModuleLoader__.load({
           try { outgoing = JSON.parse(jsonText) } catch { setError('JSON 格式无效'); return }
         } else {
           outgoing = { ...entry }
+          for (const field of ['env', 'headers']) {
+            if (isPlainRecord(outgoing[field])) {
+              outgoing[field] = Object.fromEntries(Object.entries(outgoing[field]).filter(([key]) => key.trim()))
+            }
+          }
           if (Array.isArray(outgoing.args)) {
             const args = [...outgoing.args]
             while (args.length && args[args.length - 1] === '') args.pop()
             outgoing.args = args
           }
         }
-        if (!isNew) delete outgoing.name
+        if (!isNew && isPlainRecord(outgoing)) delete outgoing.name
         if (!name.trim()) { setError(t.name); return }
         setBusy(true)
         try {
@@ -904,7 +945,13 @@ window.__ModuleLoader__.load({
                   h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.command),
                     h('input', { className: 'ci-input', required: true, value: entry.command ?? '', onChange: e => set({ command: e.target.value }) })),
                   h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.args),
-                    h('textarea', { className: 'ci-textarea', rows: 2, value: (entry.args || []).join('\n'), onChange: e => set({ args: e.target.value.split('\n') }) })),
+                    h('textarea', {
+                      className: 'ci-textarea',
+                      rows: 2,
+                      'aria-invalid': entry.args !== undefined && !Array.isArray(entry.args),
+                      value: Array.isArray(entry.args) ? entry.args.join('\n') : entry.args === undefined ? '' : typeof entry.args === 'string' ? entry.args : JSON.stringify(entry.args),
+                      onChange: e => set({ args: e.target.value.split('\n') }),
+                    })),
                   h('label', { className: 'ci-field ci-field-full' }, h('span', { className: 'ci-label' }, t.cwd),
                     h('input', { className: 'ci-input', value: entry.cwd ?? '', onChange: e => set({ cwd: e.target.value || undefined }) })),
                   h(KeyValueRows, { label: t.env, value: entry.env || {}, onChange: env => set({ env }), t }))
@@ -1116,7 +1163,16 @@ window.__ModuleLoader__.load({
                   !isGlobal && server.authorized
                     ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => revoke(server.name) }, t.revoke)
                     : null,
-                  h('button', { type: 'button', className: 'ci-btn ci-btn-small ci-btn-danger', onClick: () => remove(server.name) }, t.delete)),
+                  isGlobal && server.inherited
+                    ? h('span', { className: 'ci-inherited-note', title: t.inheritedServerHint }, t.inheritedServer)
+                    : null,
+                  h('button', {
+                    type: 'button',
+                    className: 'ci-btn ci-btn-small ci-btn-danger',
+                    disabled: isGlobal && server.inherited,
+                    title: isGlobal && server.inherited ? t.inheritedServerHint : undefined,
+                    onClick: () => remove(server.name),
+                  }, t.delete)),
                 server.toolLoading === 'on-demand'
                   ? h('span', { className: 'ci-demand-badge' }, t.loadingOnDemand)
                   : null))
@@ -1234,6 +1290,7 @@ window.__ModuleLoader__.load({
 .ci-row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:2px}
 .ci-row-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
 .ci-row-footer .ci-row-actions{flex:1 1 auto;min-width:0;margin-top:0}
+.ci-inherited-note{font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);align-self:center}
 .ci-dialog{box-sizing:border-box;width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 48px);margin:auto;padding:0;border:0;border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 24px 70px rgba(0,0,0,.28));overflow:hidden}
 .ci-dialog[open]{display:flex;flex-direction:column}
 .ci-dialog-fixed{height:min(664px,calc(100vh - 48px))}

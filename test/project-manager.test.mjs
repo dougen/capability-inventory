@@ -220,7 +220,10 @@ test('project MCP edit response carries the validation error for an invalid entr
     await mkdir(path.join(root, '.git'), { recursive: true })
     await mkdir(path.join(root, '.dsh'), { recursive: true })
     await writeFile(path.join(root, '.dsh', 'mcp.json'), JSON.stringify({
-      mcpServers: { broken: { transport: 'websocket', command: 'node' } },
+      mcpServers: {
+        broken: { transport: 'websocket', command: 'node' },
+        primitive: 'not-an-object',
+      },
     }), 'utf8')
     const ctx = fakeCtx([], [])
     const store = new TrustStore(path.join(root, 'profile', 'data', 'capability-inventory', 'config.json'))
@@ -231,6 +234,10 @@ test('project MCP edit response carries the validation error for an invalid entr
       assert.match(result.error, /transport/)
       assert.equal(result.entry.transport, 'websocket')
       assert.ok(result.revision)
+      const primitive = await manager.rawEntryForEdit(root, 'primitive')
+      assert.match(primitive.error, /JSON 对象/)
+      assert.equal(primitive.entry, 'not-an-object')
+      assert.ok(primitive.revision)
     } finally {
       await manager.dispose()
     }
