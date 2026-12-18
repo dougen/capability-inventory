@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const instrumented = source.replace(
   '    return plugin',
-  '    return { plugin, testExports: { KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog } }',
+  '    return { plugin, testExports: { KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard } }',
 )
 assert.notEqual(instrumented, source)
 
@@ -143,7 +143,7 @@ function loadTestExports() {
   return plugin.testExports
 }
 
-const { KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog } = loadTestExports()
+const { KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard } = loadTestExports()
 const labels = new Proxy({}, { get: (_target, property) => String(property) })
 
 function walk(node, out = []) {
@@ -385,5 +385,70 @@ test('AgentsDialog clears the editor only after confirmation', async () => {
     }
   } finally {
     globalThis.fetch = previousFetch
+  }
+})
+
+test('AgentsDialog readOnly mode displays injected content without edit or clear controls', async () => {
+  const previousFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({ url, method: options.method || 'GET' })
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, data: { content: 'injected text' } }),
+    }
+  }
+  try {
+    const readUrl = '/global/injection?sourceKind=system-prompt&name=app%3Aweb-surface'
+    const view = createRuntime(AgentsDialog, {
+      item: { name: 'app:web-surface', path: 'system prompt section' },
+      t: labels,
+      readOnly: true,
+      readUrl,
+      onClose() {},
+    })
+    try {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      assert.deepEqual(requests, [{ url: `/api/capability-inventory${readUrl}`, method: 'GET' }])
+      assert.equal(find(view.tree, node => node.type === 'textarea'), undefined)
+      const content = find(view.tree, node =>
+        node.type === 'div' && String(node.props.className).includes('ci-agent-readonly'))
+      assert.ok(content)
+      assert.equal(content.children.join(''), 'injected text')
+      for (const action of ['clear', 'undo', 'save']) {
+        assert.equal(find(view.tree, node => node.type === 'button' && node.children.includes(action)), undefined)
+      }
+    } finally {
+      view.unmount()
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('ItemCard adds a view action only for cards that provide an onView handler', () => {
+  const item = {
+    name: 'app:web-surface',
+    status: 'active',
+    statusDetail: '',
+    sourceKind: 'system-prompt',
+    source: 'system prompt',
+  }
+  const viewButton = tree => find(tree, node => node.type === 'button' && node.children.includes('view'))
+
+  const plain = createRuntime(ItemCard, { item, t: labels })
+  try {
+    assert.equal(viewButton(plain.tree), undefined)
+  } finally {
+    plain.unmount()
+  }
+
+  const viewable = createRuntime(ItemCard, { item, t: labels, onView() {} })
+  try {
+    assert.ok(viewButton(viewable.tree))
+    assert.match(viewable.tree.props.className, /ci-other-card/)
+  } finally {
+    viewable.unmount()
   }
 })

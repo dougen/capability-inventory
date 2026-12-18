@@ -15,7 +15,7 @@ window.__ModuleLoader__.load({
         loading: '正在读取…', refresh: '刷新',
         retry: '重试', error: '读取失败', empty: '暂无条目', toolsNote: '这里列出宿主注册的工具全集；实际可见性见当前会话的“能力清单”。',
         globalOtherNote: '只列能脱离会话确定的提示项；运行时上下文和提醒在会话页查看。',
-        sessionOtherNote: '只显示提示项和来源，不显示正文。', noAgent: '当前会话没有活动的 Agent；工具、skills 和提示汇编暂不可用。',
+        sessionOtherNote: '卡片只显示名称与来源；点击“查看”可只读查看注入内容。', noAgent: '当前会话没有活动的 Agent；工具、skills 和提示汇编暂不可用。',
         globalMcp: '全局 MCP', globalMcpSub: '由 DSH 原生 mcp-manager 管理，对所有会话生效。',
         globalMcpSource: 'DSH 全局配置', globalEditTitleNew: '添加全局 MCP server', globalEditTitle: '编辑全局 MCP server',
         globalDeleteConfirm: '删除后将移除这个全局 MCP server 并断开连接。是否继续？',
@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
         currentProject: '当前项目',
         projectMcp: '项目 MCP', projectMcpSub: '配置保存在项目根的 .dsh/mcp.json；仅当前会话所属项目可编辑。',
         addServer: '添加 server', edit: '编辑', delete: '删除', authorize: '待授权 · 查看并授权', authorizeShort: '授权',
-        view: '查看', undo: '撤销', clear: '清空', agentsFileContent: 'AGENTS.md 内容',
+        view: '查看', undo: '撤销', clear: '清空', agentsFileContent: 'AGENTS.md 内容', injectionContent: '注入内容',
         clearConfirmTitle: '确认清空 AGENTS.md', clearConfirm: '清空后保存将写入空文件。是否继续？', clearConfirmAction: '确认清空',
         enableAgent: '开启 AGENTS.md', disableAgent: '关闭 AGENTS.md',
         enableTool: '开启工具', disableTool: '关闭工具',
@@ -76,7 +76,7 @@ window.__ModuleLoader__.load({
         loading: 'Loading…', refresh: 'Refresh',
         retry: 'Retry', error: 'Failed to load', empty: 'No items', toolsNote: 'All tools registered on the host; see this session’s Capability inventory for actual visibility.',
         globalOtherNote: 'Only prompt items determinable outside a session; runtime context and reminders are on the session page.',
-        sessionOtherNote: 'Only item names and sources are shown, never their text.', noAgent: 'This session has no live Agent; tools, skills and prompt assembly are unavailable.',
+        sessionOtherNote: 'Cards show names and sources only; use View to read injected content without editing it.', noAgent: 'This session has no live Agent; tools, skills and prompt assembly are unavailable.',
         globalMcp: 'Global MCP', globalMcpSub: 'Managed by DSH’s native mcp-manager and shared by all sessions.',
         globalMcpSource: 'DSH global config', globalEditTitleNew: 'Add global MCP server', globalEditTitle: 'Edit global MCP server',
         globalDeleteConfirm: 'Deleting removes this global MCP server and disconnects it. Continue?',
@@ -85,7 +85,7 @@ window.__ModuleLoader__.load({
         currentProject: 'Current project',
         projectMcp: 'Project MCP', projectMcpSub: 'Stored at the project root in .dsh/mcp.json; editable only for the current session’s project.',
         addServer: 'Add server', edit: 'Edit', delete: 'Delete', authorize: 'Authorization required · Review and authorize', authorizeShort: 'Authorize',
-        view: 'View', undo: 'Undo', clear: 'Clear', agentsFileContent: 'AGENTS.md content',
+        view: 'View', undo: 'Undo', clear: 'Clear', agentsFileContent: 'AGENTS.md content', injectionContent: 'Injected content',
         clearConfirmTitle: 'Confirm clearing AGENTS.md', clearConfirm: 'The empty file is written after you save. Continue clearing?', clearConfirmAction: 'Clear',
         enableAgent: 'Enable AGENTS.md', disableAgent: 'Disable AGENTS.md',
         enableTool: 'Enable tool', disableTool: 'Disable tool',
@@ -254,7 +254,7 @@ window.__ModuleLoader__.load({
         h('span', { className: 'ci-dot', 'aria-hidden': true }), text)
     }
 
-    function ItemCard({ item, t, onToggleSkill, onToggleTool }) {
+    function ItemCard({ item, t, onToggleSkill, onToggleTool, onView }) {
       const [busy, setBusy] = useState(false)
       const detail = detailLabel(t, item.statusDetail)
       const source = sourceLabel(t, item)
@@ -278,6 +278,10 @@ window.__ModuleLoader__.load({
       }
       const sourceEl = h('span', { className: 'ci-item-source', title: source }, source)
       const badge = h(Badge, { code: item.status, t, detail: item.statusDetail })
+      const viewEl = onView
+        ? h('div', { className: 'ci-row-actions' },
+          h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => onView(item) }, t.view))
+        : null
       const switchEl = toggleable
         ? h('button', {
           type: 'button',
@@ -290,11 +294,12 @@ window.__ModuleLoader__.load({
           onClick: toggle,
         }, h('span', { className: 'ci-switch-thumb', 'aria-hidden': true }))
         : null
-      return h('li', { className: 'ci-item-card' },
+      return h('li', { className: `ci-item-card${onView ? ' ci-other-card' : ''}` },
         h('div', { className: 'ci-item-head' },
           h('span', { className: 'ci-item-title', title: item.name }, item.name),
           switchEl ? h('div', { className: 'ci-item-head-tools' }, badge, switchEl) : badge),
         detail ? h('span', { className: 'ci-item-detail' }, detail) : null,
+        viewEl,
         sourceEl,
       )
     }
@@ -386,11 +391,18 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function cardsFor(items, kind, t, onToggleSkill, onToggleTool) {
+    function cardsFor(items, kind, t, onToggleSkill, onToggleTool, onViewInjection) {
       if (!items.length) return h('p', { className: 'ci-empty' }, t.empty)
       return h('ul', { className: 'ci-card-grid' }, items.map((item, index) => kind === 'mcp'
         ? h(McpCard, { key: `${item.sourceKind}-${item.name}-${index}`, item, t })
-        : h(ItemCard, { key: `${item.sourceKind}-${item.name}-${item.source}-${index}`, item, t, onToggleSkill, onToggleTool })))
+        : h(ItemCard, {
+          key: `${item.sourceKind}-${item.name}-${item.source}-${index}`,
+          item,
+          t,
+          onToggleSkill,
+          onToggleTool,
+          onView: kind === 'other' ? onViewInjection : undefined,
+        })))
     }
 
     function listKeyboard(event, index, count, selectId) {
@@ -409,7 +421,7 @@ window.__ModuleLoader__.load({
       if (id) selectId(id)
     }
 
-    function GroupSwitch({ groups, t, scope, label, query = '', onToggleSkill, onToggleTool }) {
+    function GroupSwitch({ groups, t, scope, label, query = '', onToggleSkill, onToggleTool, onViewInjection }) {
       const [active, setActive] = useState(null)
       const current = groups.find(group => group.id === active) || groups[0]
       if (!current) return null
@@ -430,21 +442,28 @@ window.__ModuleLoader__.load({
         return visibleFor(group).length
       }
       const visible = visibleFor(current)
+      const hasSubHeader = multiple || Boolean(current.note)
       return h('div', { className: 'ci-subswitch' },
-        multiple ? h('div', { className: 'ci-subtabs', role: 'tablist', 'aria-label': label || t.categories },
-          groups.map((group, index) => h('button', {
-            key: group.id,
-            id: `ci-subtab-${scope}-${group.id}`,
-            type: 'button',
-            role: 'tab',
-            'data-tab-id': group.id,
-            'aria-selected': current.id === group.id,
-            'aria-controls': `ci-subpanel-${scope}-${group.id}`,
-            tabIndex: current.id === group.id ? 0 : -1,
-            className: `ci-subtab${current.id === group.id ? ' ci-subtab-active' : ''}`,
-            onClick: () => setActive(group.id),
-            onKeyDown: event => listKeyboard(event, index, groups.length, setActive),
-          }, group.title, group.showCount === false ? null : h('span', { className: 'ci-subcount' }, String(countFor(group)))))) : null,
+        hasSubHeader
+          ? h('div', { className: 'ci-subtab-row' },
+            multiple
+              ? h('div', { className: 'ci-subtabs', role: 'tablist', 'aria-label': label || t.categories },
+                groups.map((group, index) => h('button', {
+                  key: group.id,
+                  id: `ci-subtab-${scope}-${group.id}`,
+                  type: 'button',
+                  role: 'tab',
+                  'data-tab-id': group.id,
+                  'aria-selected': current.id === group.id,
+                  'aria-controls': `ci-subpanel-${scope}-${group.id}`,
+                  tabIndex: current.id === group.id ? 0 : -1,
+                  className: `ci-subtab${current.id === group.id ? ' ci-subtab-active' : ''}`,
+                  onClick: () => setActive(group.id),
+                  onKeyDown: event => listKeyboard(event, index, groups.length, setActive),
+                }, group.title, group.showCount === false ? null : h('span', { className: 'ci-subcount' }, String(countFor(group))))))
+              : null,
+            current.note ? h('p', { className: 'ci-note ci-subnote' }, current.note) : null)
+          : null,
         h('div', {
           id: panelId,
           className: `ci-tab-panel${current.custom ? ' ci-custom-panel' : ''}`,
@@ -452,10 +471,9 @@ window.__ModuleLoader__.load({
           'aria-labelledby': multiple ? tabId : undefined,
           'aria-label': multiple ? undefined : current.title,
         },
-        current.note ? h('p', { className: 'ci-note' }, current.note) : null,
         current.custom
           ? current.render(query)
-          : (visible.length ? cardsFor(visible, current.kind, t, onToggleSkill, onToggleTool) : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty))))
+          : (visible.length ? cardsFor(visible, current.kind, t, onToggleSkill, onToggleTool, onViewInjection) : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty))))
     }
 
     function InventoryTabs({ snapshot, t, renderGlobalMcp, renderProject, onToggleSkill, onToggleTool, onRefresh, agentsBasePath }) {
@@ -465,7 +483,11 @@ window.__ModuleLoader__.load({
       const [query, setQuery] = useState('')
       const [actionError, setActionError] = useState('')
       const [agentItem, setAgentItem] = useState(null)
+      const [injectionItem, setInjectionItem] = useState(null)
       const toolsNote = snapshot.kind === 'global' ? t.toolsNote : undefined
+      const otherBasePath = snapshot.kind === 'global'
+        ? '/global'
+        : (snapshot.sessionId ? `/session/${encodeURIComponent(snapshot.sessionId)}` : '')
       const groups = []
       const builtin = items('tools-builtin')
       const plugin = items('tools-plugin')
@@ -570,7 +592,15 @@ window.__ModuleLoader__.load({
         }
         groups.push({
           id: 'other', title: t.otherInjections, count: prompt.length + runtime.length,
-          content: () => h(GroupSwitch, { scope: 'other', label: t.otherInjections, t, query, onToggleSkill: toggleSkill, groups: otherGroups }),
+          content: () => h(GroupSwitch, {
+            scope: 'other',
+            label: t.otherInjections,
+            t,
+            query,
+            onToggleSkill: toggleSkill,
+            onViewInjection: viewInjection,
+            groups: otherGroups,
+          }),
         })
       }
       const tabOrder = ['skills', 'mcp', 'agents', 'tools', 'other']
@@ -608,6 +638,17 @@ window.__ModuleLoader__.load({
           setActionError(error instanceof Error ? error.message : String(error))
         }
       }
+      function viewInjection(item) {
+        if (!otherBasePath) return
+        if (!['system-prompt', 'runtime-context', 'runtime-source'].includes(item.sourceKind)) return
+        setInjectionItem({
+          name: item.name,
+          path: item.sourceKind === 'runtime-source'
+            ? `${t.srcRuntimeSource} · ${item.name}`
+            : (sourceLabel(t, item) || item.source || ''),
+          readUrl: `${otherBasePath}/injection?sourceKind=${encodeURIComponent(item.sourceKind)}&name=${encodeURIComponent(item.name)}`,
+        })
+      }
       return h('div', { className: 'ci-inventory' },
         actionError ? h('p', { className: 'ci-error', role: 'alert' }, `${t.actionFailed}：${actionError}`) : null,
         h('div', { className: 'ci-kind-header' },
@@ -634,6 +675,15 @@ window.__ModuleLoader__.load({
         }, current.content()),
         agentItem && agentsBasePath
           ? h(AgentsDialog, { basePath: agentsBasePath, item: agentItem, t, onClose: () => setAgentItem(null), onDone: onRefresh })
+          : null,
+        injectionItem && otherBasePath
+          ? h(AgentsDialog, {
+            item: injectionItem,
+            t,
+            readOnly: true,
+            readUrl: injectionItem.readUrl,
+            onClose: () => setInjectionItem(null),
+          })
           : null)
     }
 
@@ -657,20 +707,23 @@ window.__ModuleLoader__.load({
       h('div', { className: 'ci-dialog-body' }, children))
     }
 
-    function AgentsDialog({ basePath, item, t, onClose, onDone }) {
+    function AgentsDialog({ basePath, item, t, onClose, onDone, readOnly = false, readUrl }) {
       const [original, setOriginal] = useState(null)
       const [value, setValue] = useState('')
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
       const [confirmingClear, setConfirmingClear] = useState(false)
+      const loadUrl = readOnly
+        ? readUrl
+        : (basePath && item?.path ? `${basePath}/file?path=${encodeURIComponent(item.path)}` : '')
       useEffect(() => {
         let alive = true
         setError('')
-        if (!basePath || !item?.path) {
+        if (!loadUrl) {
           setError(t.error)
           return undefined
         }
-        api(`${basePath}/file?path=${encodeURIComponent(item.path)}`)
+        api(loadUrl)
           .then(result => {
             if (!alive) return
             setOriginal(result.content ?? '')
@@ -678,11 +731,11 @@ window.__ModuleLoader__.load({
           })
           .catch(err => { if (alive) setError(err.message) })
         return () => { alive = false }
-      }, [basePath, item?.path])
+      }, [loadUrl])
       const loading = original === null && !error
       const dirty = original !== null && value !== original
       async function save() {
-        if (!dirty || busy) return
+        if (readOnly || !dirty || busy) return
         setBusy(true)
         setError('')
         try {
@@ -704,7 +757,7 @@ window.__ModuleLoader__.load({
         setValue(original)
       }
       function clear() {
-        if (busy || original === null) return
+        if (readOnly || busy || original === null) return
         setConfirmingClear(true)
       }
       function clearConfirmed() {
@@ -718,27 +771,36 @@ window.__ModuleLoader__.load({
             h('p', { className: 'ci-agent-path', title: item.path || item.source || '' }, item.path || item.source || ''),
             loading ? h('p', { className: 'ci-agent-loading' }, t.loading) : null,
             original !== null
-              ? h('textarea', {
-                className: 'ci-textarea ci-agent-content',
-                'aria-label': t.agentsFileContent,
-                spellCheck: false,
-                value,
-                disabled: busy,
-                onChange: event => setValue(event.target.value),
-              })
+              ? readOnly
+                ? h('div', {
+                  className: 'ci-agent-content ci-agent-readonly',
+                  role: 'document',
+                  'aria-label': t.injectionContent,
+                  tabIndex: 0,
+                }, value)
+                : h('textarea', {
+                  className: 'ci-textarea ci-agent-content',
+                  'aria-label': t.agentsFileContent,
+                  spellCheck: false,
+                  value,
+                  disabled: busy,
+                  onChange: event => setValue(event.target.value),
+                })
               : null,
             error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
-            h('div', { className: 'ci-agent-actions' },
-              h('button', {
-                type: 'button',
-                className: 'ci-btn ci-btn-danger',
-                disabled: busy || original === null || value === '',
-                onClick: clear,
-              }, t.clear),
-              h('span', { className: 'ci-agent-actions-spacer' }),
-              h('button', { type: 'button', className: 'ci-btn', disabled: busy || !dirty, onClick: undo }, t.undo),
-              h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !dirty, onClick: save }, busy ? t.loading : t.save)))),
-        confirmingClear
+            readOnly
+              ? null
+              : h('div', { className: 'ci-agent-actions' },
+                h('button', {
+                  type: 'button',
+                  className: 'ci-btn ci-btn-danger',
+                  disabled: busy || original === null || value === '',
+                  onClick: clear,
+                }, t.clear),
+                h('span', { className: 'ci-agent-actions-spacer' }),
+                h('button', { type: 'button', className: 'ci-btn', disabled: busy || !dirty, onClick: undo }, t.undo),
+                h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !dirty, onClick: save }, busy ? t.loading : t.save)))),
+        confirmingClear && !readOnly
           ? h(Dialog, { title: t.clearConfirmTitle, onClose: () => setConfirmingClear(false) },
             h('p', { className: 'ci-dialog-lead' }, t.clearConfirm),
             h('div', { className: 'ci-dialog-actions' },
@@ -1218,7 +1280,9 @@ window.__ModuleLoader__.load({
 .ci-kind-tab-active{color:var(--dsw-alias-label-primary);border-bottom-color:var(--dsw-alias-brand-primary);font-weight:600}
 .ci-kind-count{font-size:11px;font-variant-numeric:tabular-nums;color:var(--dsw-alias-label-secondary);background:var(--dsw-alias-bg-layer-2);border-radius:999px;padding:0 6px;line-height:18px;font-weight:400}
 .ci-kind-tab-active .ci-kind-count{background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary)}
-.ci-subtabs{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;margin-bottom:10px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:9px}
+.ci-subtab-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.ci-subtabs{display:inline-flex;flex-wrap:wrap;gap:2px;padding:2px;background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:9px}
+.ci-subnote{margin:0 0 0 auto;text-align:right;max-width:72ch}
 .ci-subtab{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:12px;line-height:1.3;border:0;border-radius:7px;padding:4px 9px;background:transparent;color:var(--dsw-alias-label-secondary);cursor:pointer;white-space:nowrap}
 .ci-subtab:hover{color:var(--dsw-alias-label-primary)}
 .ci-subtab:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
@@ -1287,6 +1351,8 @@ window.__ModuleLoader__.load({
 .ci-agents-card{gap:6px;height:auto;min-height:0;overflow:visible}
 .ci-agents-card .ci-item-title{min-height:0}
 .ci-agents-card .ci-item-source{margin-top:0}
+.ci-other-card{height:auto;min-height:0;overflow:visible}
+.ci-other-card .ci-item-source{margin-top:0}
 .ci-row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:2px}
 .ci-row-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
 .ci-row-footer .ci-row-actions{flex:1 1 auto;min-width:0;margin-top:0}
@@ -1329,6 +1395,8 @@ window.__ModuleLoader__.load({
 .ci-agent-path{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);margin:0 0 8px;overflow-wrap:anywhere;word-break:break-word}
 .ci-agent-loading{flex:1 1 auto;display:flex;align-items:center;justify-content:center;margin:0;font-size:13px;color:var(--dsw-alias-label-secondary)}
 .ci-agent-content{flex:1 1 auto;width:100%;min-height:160px;box-sizing:border-box;resize:none;white-space:pre;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-size:12px;line-height:1.55}
+.ci-agent-readonly{padding:5px 8px;margin:0;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.ci-agent-readonly:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .ci-agent-actions{display:flex;align-items:center;gap:8px;margin-top:12px;flex-shrink:0}
 .ci-agent-actions-spacer{flex:1 1 auto}
 .ci-summary{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;margin:0;font-size:13px}

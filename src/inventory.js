@@ -440,6 +440,86 @@ function runtimeItems(events) {
   }))
 }
 
+const INJECTION_SOURCE_KINDS = new Set(['system-prompt', 'runtime-context', 'runtime-source'])
+
+function assertInjectionLookup(sourceKind, name) {
+  if (!INJECTION_SOURCE_KINDS.has(sourceKind)) {
+    throw Object.assign(new Error('注入项来源无效。'), { status: 400 })
+  }
+  if (typeof name !== 'string' || !name.trim() || name.length > 256) {
+    throw Object.assign(new Error('注入项名称无效。'), { status: 400 })
+  }
+}
+
+function missingInjection() {
+  return Object.assign(new Error('该注入项不存在或已变化。'), { status: 404 })
+}
+
+async function promptInjectionText(ctx, context, sourceKind, name) {
+  const service = (() => {
+    try { return ctx.get('systemPrompt') } catch { return undefined }
+  })()
+  if (!service?.assemble) throw Object.assign(new Error('提示词汇编服务不可用。'), { status: 503 })
+  const assembly = await service.assemble(context)
+  const entries = sourceKind === 'system-prompt' ? assembly?.sections : assembly?.contexts
+  const texts = []
+  for (const entry of entries ?? []) {
+    if (entry && entry.name === name && typeof entry.text === 'string' && entry.text.trim()) {
+      texts.push(entry.text)
+    }
+  }
+  if (!texts.length) throw missingInjection()
+  return texts.join('\n\n')
+}
+
+function messageText(event) {
+  const message = event?.data?.message ?? event?.data
+  const content = message?.content
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter(block => block && block.type === 'text' && typeof block.text === 'string')
+    .map(block => block.text)
+    .join('\n')
+}
+
+export async function readGlobalInjection(ctx, sourceKind, name) {
+  assertInjectionLookup(sourceKind, name)
+  if (sourceKind === 'runtime-source') throw missingInjection()
+  const content = await promptInjectionText(ctx, {}, sourceKind, name)
+  return { name, sourceKind, content }
+}
+
+export async function readSessionInjection(ctx, sessionId, sourceKind, name) {
+  assertInjectionLookup(sourceKind, name)
+  if (sourceKind === 'runtime-source') {
+    let log
+    try {
+      log = await resolveSessionLog(ctx, sessionId)
+    } catch {
+      throw missingInjection()
+    }
+    const { runtimeKinds } = agentInstructionState(log?.events)
+    if (!runtimeKinds.has(name)) throw missingInjection()
+    const texts = []
+    for (const event of log?.events ?? []) {
+      if (event?.type !== 'user/message') continue
+      const source = event.data?.source
+      if (!source || typeof source !== 'object' || source.kind !== name) continue
+      const text = messageText(event)
+      if (text.trim()) texts.push(text)
+    }
+    if (!texts.length) throw missingInjection()
+    return { name, sourceKind, content: texts.join('\n\n---\n\n') }
+  }
+  const agent = (() => {
+    try { return ctx.get('agents')?.get?.(sessionId) } catch { return undefined }
+  })()
+  if (!agent) throw missingInjection()
+  const content = await promptInjectionText(ctx, { agent, session: agent.session, scope: agent }, sourceKind, name)
+  return { name, sourceKind, content }
+}
+
 export async function buildSessionInventory(ctx, manager, sessionId, skillAccess) {
   let log
   try {

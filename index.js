@@ -2,7 +2,7 @@ import { TrustStore } from './src/trust.js'
 import { ProjectMcpManager } from './src/project-manager.js'
 import { SkillAccess } from './src/skill-settings.js'
 import { GlobalMcpManager } from './src/global-mcp.js'
-import { buildGlobalInventory, buildSessionInventory } from './src/inventory.js'
+import { buildGlobalInventory, buildSessionInventory, readGlobalInjection, readSessionInjection } from './src/inventory.js'
 import { agentCandidatePaths, globalAgentPaths, readAgentFile, saveAgentFile, setAgentEnabled } from './src/agents.js'
 import { publicConfigSummary } from './src/project-file.js'
 import { ToolAccess } from './src/tool-access.js'
@@ -100,6 +100,10 @@ export async function apply(ctx) {
         data.globalMcp = await globalMcp.snapshot()
         return sendJson(res, 200, { ok: true, data })
       }
+      if (method === 'GET' && parts.length === 2 && parts[0] === 'global' && parts[1] === 'injection') {
+        const data = await readGlobalInjection(ctx, url.searchParams.get('sourceKind'), url.searchParams.get('name'))
+        return sendJson(res, 200, { ok: true, data })
+      }
       if (method === 'POST' && parts.length === 2 && parts[0] === 'skills' && parts[1] === 'global') {
         const body = await readBody(req)
         if (!isSkillName(body.name)) return fail(res, 400, 'INVALID_SKILL_NAME', 'Skill 名称无效。')
@@ -155,6 +159,10 @@ export async function apply(ctx) {
           const snapshot = await globalMcp.deleteServer(parts[2], body.expectedRevision ?? url.searchParams.get('revision') ?? undefined)
           return sendJson(res, 200, { ok: true, data: { snapshot } })
         }
+      }
+      if (method === 'GET' && parts.length === 3 && parts[0] === 'session' && parts[2] === 'injection') {
+        const data = await readSessionInjection(ctx, parts[1], url.searchParams.get('sourceKind'), url.searchParams.get('name'))
+        return sendJson(res, 200, { ok: true, data })
       }
       if (parts.length >= 3 && parts[0] === 'session') {
         const sessionId = parts[1]

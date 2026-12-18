@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { buildGlobalInventory, buildSessionInventory } from '../src/inventory.js'
+import { buildGlobalInventory, buildSessionInventory, readGlobalInjection, readSessionInjection } from '../src/inventory.js'
 import { sha1 } from '../src/util.js'
 
 async function withEnv(values, fn) {
@@ -137,4 +137,116 @@ test('session inventory resolves custom DSH home paths without duplicate pending
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('global injection view returns prompt sections and runtime contexts by source kind', async () => {
+  const contextsSeen = []
+  const ctx = {
+    get(name) {
+      if (name !== 'systemPrompt') return undefined
+      return {
+        async assemble(context) {
+          contextsSeen.push(context)
+          return {
+            sections: [{ name: 'app:web-surface', text: 'web guidance' }],
+            contexts: [{ name: 'app:web-surface', text: 'web URL' }],
+          }
+        },
+      }
+    },
+  }
+
+  assert.deepEqual(await readGlobalInjection(ctx, 'system-prompt', 'app:web-surface'), {
+    name: 'app:web-surface',
+    sourceKind: 'system-prompt',
+    content: 'web guidance',
+  })
+  assert.deepEqual(await readGlobalInjection(ctx, 'runtime-context', 'app:web-surface'), {
+    name: 'app:web-surface',
+    sourceKind: 'runtime-context',
+    content: 'web URL',
+  })
+  assert.deepEqual(contextsSeen, [{}, {}])
+  await assert.rejects(() => readGlobalInjection(ctx, 'runtime-source', 'todo-reminder'), error => error.status === 404)
+  await assert.rejects(() => readGlobalInjection(ctx, 'system-prompt', 'missing'), error => error.status === 404)
+  await assert.rejects(() => readGlobalInjection(ctx, 'bogus', 'app:web-surface'), error => error.status === 400)
+  await assert.rejects(() => readGlobalInjection(ctx, 'system-prompt', ''), error => error.status === 400)
+})
+
+test('session injection view reads prompt blocks with the live Agent scope and joins runtime kind messages', async () => {
+  const agent = { session: { header: { cwd: process.cwd() } } }
+  const assembleContexts = []
+  const events = [
+    {
+      type: 'user/message',
+      data: {
+        content: [{ type: 'text', text: 'first reminder' }],
+        source: { kind: 'todo-reminder' },
+      },
+    },
+    {
+      type: 'user/message',
+      data: {
+        content: [{ type: 'text', text: 'first snapshot' }],
+        source: { kind: 'runtime-context' },
+      },
+    },
+    {
+      type: 'user/message',
+      data: {
+        content: [{ type: 'text', text: 'second reminder' }, { type: 'image', data: 'ignored' }],
+        source: { kind: 'todo-reminder' },
+      },
+    },
+    {
+      type: 'user/message',
+      data: { content: [{ type: 'text', text: 'plain user message' }], source: { kind: 'user' } },
+    },
+    {
+      type: 'user/message',
+      data: { content: [], source: { kind: 'agent-instructions', changes: [] } },
+    },
+  ]
+  const ctx = {
+    get(name) {
+      if (name === 'agents') return { get: id => id === 'session-1' ? agent : undefined }
+      if (name === 'sessions') {
+        return {
+          get: id => id === 'session-1'
+            ? { header: { cwd: process.cwd() }, readEvents: async () => events }
+            : undefined,
+        }
+      }
+      if (name === 'systemPrompt') {
+        return {
+          async assemble(context) {
+            assembleContexts.push(context)
+            return {
+              sections: [{ name: 'style', text: 'style text' }],
+              contexts: [{ name: 'app:web-surface', text: 'live URL' }],
+            }
+          },
+        }
+      }
+      return undefined
+    },
+  }
+
+  assert.deepEqual(await readSessionInjection(ctx, 'session-1', 'system-prompt', 'style'), {
+    name: 'style',
+    sourceKind: 'system-prompt',
+    content: 'style text',
+  })
+  assert.deepEqual(assembleContexts, [{ agent, session: agent.session, scope: agent }])
+  assert.equal((await readSessionInjection(ctx, 'session-1', 'runtime-context', 'app:web-surface')).content, 'live URL')
+  assert.equal(
+    (await readSessionInjection(ctx, 'session-1', 'runtime-source', 'todo-reminder')).content,
+    'first reminder\n\n---\n\nsecond reminder',
+  )
+  assert.equal(
+    (await readSessionInjection(ctx, 'session-1', 'runtime-source', 'runtime-context')).content,
+    'first snapshot',
+  )
+  await assert.rejects(() => readSessionInjection(ctx, 'session-1', 'runtime-source', 'user'), error => error.status === 404)
+  await assert.rejects(() => readSessionInjection(ctx, 'missing', 'system-prompt', 'style'), error => error.status === 404)
 })

@@ -7,7 +7,7 @@ Capability inventory is a Web plugin that shows what DSH automatically injects i
 - **Capability inventory** in the left navigation, below **Plugins** and above **Automated tasks**, opens the **Global capability inventory**. It shows tools registered on the host (split into DSH built-in tools and plugin tools), global skills, global MCP servers, user-global `AGENTS.md` sources, and other system-prompt contributions that can be determined without a session.
 - **Capability inventory** in a session’s View tabs, after **Trajectory**, opens the **Session capability inventory**. It follows that session’s working directory, project root and Agent instance, and reflects the session log for injected instructions and runtime reminders.
 
-Every inventory row has only a name, an effective status and a source category/path. Descriptions, tool schemas, skill bodies, instruction text and prompt sections are never included in inventory responses.
+Every inventory row has only a name, an effective status and a source category/path; list responses never include descriptions, tool schemas, skill bodies, instruction text or prompt text. Cards under **Other injections** offer a **View** button that loads the item’s current injected text on demand into a read-only dialog, with no edit, undo, save or clear actions.
 
 ## Skill switches
 
@@ -62,6 +62,7 @@ An invalid project server shows only the “Invalid configuration” status on i
 - Tool cards have a global switch. Turning a tool off removes it from later model requests’ tool declarations and denies calls, while the card stays listed as Disabled. The reserved `run_code` entry cannot be hidden by a restriction and is blocked by an execution guard instead.
 - On-demand MCP tools are listed when known; the plugin does not start temporary probes just to enumerate names.
 - `AGENTS.md`: the session page uses durable injection records and marks disk changes, but DSH remains responsible for when it refreshes instructions. Already-injected history is never rewritten. AGENTS.md cards can be switched on/off and opened in a dialog to view, edit, undo, save or clear; switching off renames the file to `*.capinv-disabled`, switching on restores the original name, clearing asks for confirmation, and saving writes the empty file.
+- Other injections: system prompt sections and runtime contexts are read from the current prompt assembly; runtime reminders show every injected message of that source kind from the session log in a read-only view.
 - Project MCP does not support OAuth yet; use headers or credential templates. Changing a project MCP tool set affects later model requests, not old tool results.
 - Global MCP is owned by DSH’s native mcp-manager; its OAuth status is display-only here, and the inventory never displays content.
 
