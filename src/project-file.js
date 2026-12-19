@@ -198,6 +198,33 @@ export async function putProjectServer(projectRoot, ctx, name, entry, expectedRe
   }
 }
 
+export async function setProjectServerEnabled(projectRoot, ctx, name, enabled, expectedRevision) {
+  if (typeof enabled !== 'boolean') throw new ProjectMcpFileError('enabled 必须是布尔值。', 'INVALID_CONFIG')
+  if (typeof expectedRevision !== 'string' || !expectedRevision) {
+    throw new ProjectMcpFileError('项目 MCP 文件版本无效，请重新载入后再提交。', 'REVISION_CONFLICT')
+  }
+  const filePath = projectMcpPath(projectRoot)
+  const { parsed } = await readRawForWrite(filePath, expectedRevision)
+  if (!Object.hasOwn(parsed.mcpServers, name)) throw new ProjectMcpFileError('该 server 已不存在。', 'NOT_FOUND')
+  const current = parsed.mcpServers[name]
+  if (!isRecord(current)) throw new ProjectMcpFileError('该 server 配置无效，无法切换启停。', 'INVALID_CONFIG')
+  const stored = { ...current, enabled }
+  const validation = validateServerEntry(ctx, name, stored)
+  if (!validation.ok) throw new ProjectMcpFileError(validation.error, 'INVALID_CONFIG')
+  Object.defineProperty(parsed.mcpServers, name, {
+    value: stored,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  })
+  await atomicWriteJson(filePath, parsed, 0o644)
+  return {
+    revision: sha256(await fs.readFile(filePath, 'utf8')),
+    fingerprint: validation.fingerprint,
+    enabled,
+  }
+}
+
 export async function deleteProjectServer(projectRoot, name, expectedRevision) {
   const filePath = projectMcpPath(projectRoot)
   const { parsed } = await readRawForWrite(filePath, expectedRevision)

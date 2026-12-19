@@ -59,6 +59,21 @@ function timeoutAfter(ms, message) {
   })
 }
 
+async function closeClient(client, timeoutMs) {
+  let timer
+  try {
+    await Promise.race([
+      client.close(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`MCP 连接关闭超时（${timeoutMs}ms）`)), timeoutMs)
+        timer.unref?.()
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 /** One MCP connection shared by every session in one project. Tools/instructions are never registered globally here. */
 export class ProjectMcpConnection {
   constructor({ config, onChange, resolveCredential }) {
@@ -108,6 +123,8 @@ export class ProjectMcpConnection {
           cwd: config.cwd,
           stderr: 'pipe',
         })
+        // Drain stderr so chatty servers never block on backpressure from an unread pipe.
+        transport.stderr?.resume()
       } else {
         transport = new StreamableHTTPClientTransport(new URL(config.url), {
           requestInit: { headers: config.headers ?? {} },
@@ -132,7 +149,7 @@ export class ProjectMcpConnection {
         timeoutAfter(timeoutMs, `连接超时（${timeoutMs}ms）`),
       ])
       if (this.disposed || this.client !== client) {
-        await client.close().catch(() => {})
+        await closeClient(client, this.rawConfig.closeTimeoutMs ?? 5000).catch(() => {})
         return
       }
       const listed = await client.listTools(undefined, { timeout: timeoutMs })
@@ -181,7 +198,7 @@ export class ProjectMcpConnection {
     this.transport = undefined
     if (!client) return
     try {
-      await client.close()
+      await closeClient(client, this.rawConfig.closeTimeoutMs ?? 5000)
     } catch {
       // A broken transport may reject close; disposal still forgets this generation.
     }

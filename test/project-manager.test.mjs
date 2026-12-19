@@ -6,6 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { TrustStore } from '../src/trust.js'
 import { ProjectMcpManager } from '../src/project-manager.js'
+import { ProjectMcpConnection } from '../src/mcp-connection.js'
 import { fingerprintConfig } from '../src/util.js'
 
 const fixture = fileURLToPath(new URL('./fixtures/mcp-server.mjs', import.meta.url))
@@ -238,6 +239,173 @@ test('project MCP edit response carries the validation error for an invalid entr
       assert.match(primitive.error, /JSON 对象/)
       assert.equal(primitive.entry, 'not-an-object')
       assert.ok(primitive.revision)
+    } finally {
+      await manager.dispose()
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('project MCP enable toggle leaves approvals unchanged', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-toggle-auth-'))
+  try {
+    await mkdir(path.join(root, '.git'), { recursive: true })
+    await mkdir(path.join(root, '.dsh'), { recursive: true })
+    const entry = {
+      transport: 'stdio',
+      command: process.execPath,
+      args: ['server.mjs'],
+      env: { TOKEN: '${credential:SECRET}' },
+      enabled: true,
+    }
+    await writeFile(path.join(root, '.dsh', 'mcp.json'), JSON.stringify({ mcpServers: { fixture: entry } }), 'utf8')
+    const store = new TrustStore(path.join(root, 'profile', 'data', 'capability-inventory', 'config.json'))
+    const manager = new ProjectMcpManager(fakeCtx([], []), { trustStore: store, notify() {} })
+    manager.attach()
+    try {
+      const reviewed = await manager.approveSummary(root, 'fixture')
+      assert.equal(reviewed.summary.transport, 'stdio')
+      assert.equal(reviewed.summary.cwd, root)
+      assert.deepEqual(reviewed.summary.args, ['server.mjs'])
+      assert.ok(reviewed.revision)
+      assert.ok(reviewed.fingerprint)
+      assert.equal(await store.isApproved(root, 'fixture', reviewed.fingerprint), false)
+
+      const disabled = await manager.setServerEnabled(root, 'fixture', false, reviewed.revision)
+      assert.equal(disabled.enabled, false)
+      assert.equal(disabled.snapshot.servers[0].enabled, false)
+      assert.equal(disabled.snapshot.servers[0].authorized, false)
+      assert.equal(disabled.snapshot.servers[0].status.code, 'disabled')
+      assert.equal(await store.isApproved(root, 'fixture', reviewed.fingerprint), false)
+
+      const enabled = await manager.setServerEnabled(root, 'fixture', true, disabled.revision)
+      assert.equal(enabled.enabled, true)
+      assert.equal(enabled.snapshot.servers[0].enabled, true)
+      assert.equal(enabled.snapshot.servers[0].authorized, false)
+      assert.equal(enabled.snapshot.servers[0].status.code, 'pending-auth')
+      assert.equal(await store.isApproved(root, 'fixture', reviewed.fingerprint), false)
+
+      await assert.rejects(
+        () => manager.setServerEnabled(root, 'fixture', false, reviewed.revision),
+        error => error.code === 'REVISION_CONFLICT',
+      )
+
+      await store.approve(root, 'fixture', reviewed.fingerprint)
+      const authorizedDisable = await manager.setServerEnabled(root, 'fixture', false, enabled.revision)
+      assert.equal(authorizedDisable.snapshot.servers[0].authorized, true)
+      assert.equal(authorizedDisable.snapshot.servers[0].status.code, 'disabled')
+      assert.equal(await store.isApproved(root, 'fixture', reviewed.fingerprint), true)
+      const authorizedEnable = await manager.setServerEnabled(root, 'fixture', true, authorizedDisable.revision)
+      assert.equal(authorizedEnable.snapshot.servers[0].authorized, true)
+      assert.equal(authorizedEnable.snapshot.servers[0].status.code, 'waiting-session')
+      assert.equal(await store.isApproved(root, 'fixture', reviewed.fingerprint), true)
+      await assert.rejects(
+        () => manager.setServerEnabled(root, 'fixture', false),
+        error => error.code === 'REVISION_CONFLICT',
+      )
+    } finally {
+      await manager.dispose()
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('a malformed project MCP file keeps global MCP overrides denied until the file is removed', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-file-error-deny-'))
+  try {
+    await mkdir(path.join(root, '.git'), { recursive: true })
+    await mkdir(path.join(root, '.dsh'), { recursive: true })
+    const file = path.join(root, '.dsh', 'mcp.json')
+    await writeFile(file, JSON.stringify({
+      mcpServers: { fixture: { transport: 'stdio', command: 'node', args: ['server.mjs'], enabled: false } },
+    }), 'utf8')
+    const agent = fakeAgent(root)
+    const hostTools = [{ name: 'mcp__fixture__global_echo' }, { name: 'read' }]
+    const store = new TrustStore(path.join(root, 'profile', 'data', 'capability-inventory', 'config.json'))
+    const manager = new ProjectMcpManager(fakeCtx([agent], hostTools), { trustStore: store, notify() {} })
+    manager.attach()
+    try {
+      manager.ensureProject(root)
+      await manager.refreshProject(root)
+      await manager.syncAgents()
+      const activeDeny = () => agent.restrictions.filter(entry => !entry.disposed).flatMap(entry => entry.rule.deny || [])
+      assert.deepEqual(activeDeny(), ['mcp__fixture__global_echo'])
+
+      await writeFile(file, '{"mcpServers": {', 'utf8')
+      await manager.refreshProject(root)
+      await manager.syncAgents()
+      assert.match(manager.projectState(root).file.fileError, /JSON 解析失败/)
+      assert.deepEqual(activeDeny(), ['mcp__fixture__global_echo'])
+
+      await rm(file)
+      await manager.refreshProject(root)
+      await manager.syncAgents()
+      assert.equal(manager.projectState(root).file.fileError, null)
+      assert.deepEqual(activeDeny(), [])
+    } finally {
+      await manager.dispose()
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('project MCP disposal bounds a hanging client close by closeTimeoutMs', async () => {
+  const connection = new ProjectMcpConnection({
+    config: { transport: 'streamable-http', url: 'http://127.0.0.1:1/mcp', closeTimeoutMs: 25 },
+    onChange() {},
+    resolveCredential: async () => undefined,
+  })
+  connection.client = { close: () => new Promise(() => {}) }
+  const started = Date.now()
+  await connection.dispose()
+  const elapsed = Date.now() - started
+  assert.equal(connection.disposed, true)
+  assert.ok(elapsed >= 10, `dispose returned too early (${elapsed}ms)`)
+  assert.ok(elapsed < 1000, `dispose ignored closeTimeoutMs (${elapsed}ms)`)
+})
+
+test('project MCP approval requires the reviewed revision and fingerprint', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-approve-version-'))
+  try {
+    await mkdir(path.join(root, '.git'), { recursive: true })
+    await mkdir(path.join(root, '.dsh'), { recursive: true })
+    const original = { transport: 'stdio', command: process.execPath, args: ['original.mjs'], enabled: true }
+    const file = path.join(root, '.dsh', 'mcp.json')
+    await writeFile(file, JSON.stringify({ mcpServers: { fixture: original } }), 'utf8')
+    const store = new TrustStore(path.join(root, 'profile', 'data', 'capability-inventory', 'config.json'))
+    const manager = new ProjectMcpManager(fakeCtx([], []), { trustStore: store, notify() {} })
+    manager.attach()
+    try {
+      const reviewed = await manager.approveSummary(root, 'fixture')
+      const changed = { ...original, args: ['changed.mjs'], env: { FIXTURE_MARKER: 'changed' } }
+      await writeFile(file, JSON.stringify({ mcpServers: { fixture: changed } }), 'utf8')
+      await assert.rejects(
+        () => manager.approve(root, 'fixture', reviewed.revision, reviewed.fingerprint),
+        error => error.status === 409 && error.code === 'REVISION_CONFLICT',
+      )
+      assert.equal(await store.isApproved(root, 'fixture', fingerprintConfig(original)), false)
+      assert.equal(await store.isApproved(root, 'fixture', fingerprintConfig(changed)), false)
+
+      const reread = await manager.approveSummary(root, 'fixture')
+      assert.notEqual(reread.revision, reviewed.revision)
+      assert.notEqual(reread.fingerprint, reviewed.fingerprint)
+      assert.deepEqual(reread.summary.args, ['changed.mjs'])
+      await assert.rejects(
+        () => manager.approve(root, 'fixture', reread.revision, reviewed.fingerprint),
+        error => error.status === 409 && error.code === 'REVISION_CONFLICT',
+      )
+      await assert.rejects(
+        () => manager.approve(root, 'fixture'),
+        error => error.status === 409 && error.code === 'REVISION_CONFLICT',
+      )
+
+      const snapshot = await manager.approve(root, 'fixture', reread.revision, reread.fingerprint)
+      assert.equal(snapshot.servers[0].authorized, true)
+      assert.equal(await store.isApproved(root, 'fixture', fingerprintConfig(changed)), true)
+      assert.equal(await store.isApproved(root, 'fixture', fingerprintConfig(original)), false)
     } finally {
       await manager.dispose()
     }

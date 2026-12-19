@@ -12,6 +12,7 @@ import {
   putProjectServer,
   readProjectFile,
   readRawEntryForEdit,
+  setProjectServerEnabled,
   validateServerEntry,
 } from './project-file.js'
 import {
@@ -30,11 +31,19 @@ export function publicToolName(serverName, rawName) {
   return `${normalized.slice(0, 64 - 12 - 1)}_${hash}`
 }
 
-function copyFailure(message, status = 400, code = 'COPY_FAILED') {
+function statusError(status, code, message) {
   const error = new Error(message)
   error.status = status
   error.code = code
   return error
+}
+
+function copyFailure(message, status = 400, code = 'COPY_FAILED') {
+  return statusError(status, code, message)
+}
+
+function approvalConflict(message = '项目 MCP 配置已变化，请重新查看并确认授权。') {
+  return statusError(409, 'REVISION_CONFLICT', message)
 }
 
 function renderMcpResult(value) {
@@ -313,7 +322,7 @@ export class ProjectMcpManager {
     if (!entry.enabled) return { code: 'disabled' }
     if (!entry.authorized) return { code: 'pending-auth' }
     const record = project.connections.get(entry.name)
-    if (!record || record.fingerprint !== entry.fingerprint) return { code: 'pending-auth' }
+    if (!record || record.fingerprint !== entry.fingerprint) return { code: 'waiting-session' }
     const status = record.connection.status
     switch (status.state) {
       case 'connected':
@@ -366,12 +375,19 @@ export class ProjectMcpManager {
     }
   }
 
-  async approve(root, name) {
+  async approve(root, name, expectedRevision, expectedFingerprint) {
+    if (typeof expectedRevision !== 'string' || !expectedRevision
+      || typeof expectedFingerprint !== 'string' || !expectedFingerprint) {
+      throw approvalConflict('授权前需要重新确认配置版本。')
+    }
     await this.refreshProject(root)
     const project = this.projects.get(normalizeForCompare(root))
+    if (project.file.fileError) throw approvalConflict('项目 MCP 配置已变化或无效，请重新查看后再确认授权。')
+    if (project.file.revision !== expectedRevision) throw approvalConflict()
     const entry = project.file.entries.find(e => e.name === name)
-    if (!entry) throw new Error('该 server 不存在。')
-    if (!entry.ok) throw new Error(entry.error || '配置无效。')
+    if (!entry) throw statusError(404, 'NOT_FOUND', '该 server 已不存在。')
+    if (!entry.ok) throw statusError(400, 'INVALID_CONFIG', entry.error || '配置无效。')
+    if (entry.fingerprint !== expectedFingerprint) throw approvalConflict()
     await this.trustStore.approve(root, name, entry.fingerprint)
     await this.refreshProject(root)
     return this.snapshot(root)
@@ -401,6 +417,13 @@ export class ProjectMcpManager {
     await this.refreshProject(root, { arm: true })
     this.scheduleAgents()
     return { snapshot: await this.snapshot(root), fingerprint: result.fingerprint }
+  }
+
+  async setServerEnabled(root, name, enabled, expectedRevision) {
+    const result = await setProjectServerEnabled(root, this.ctx, name, enabled, expectedRevision)
+    await this.refreshProject(root, { arm: true })
+    this.scheduleAgents()
+    return { snapshot: await this.snapshot(root), revision: result.revision, enabled: result.enabled }
   }
 
   async deleteServer(root, name, expectedRevision) {
@@ -515,11 +538,15 @@ export class ProjectMcpManager {
   }
 
   async approveSummary(root, name) {
-    const project = this.ensureProject(root)
-    if (!project.file.revision && !project.file.exists) await this.refreshProject(root)
+    await this.refreshProject(root)
+    const project = this.projects.get(normalizeForCompare(root))
+    if (project.file.fileError) throw statusError(400, 'INVALID_CONFIG', project.file.fileError)
     const entry = project.file.entries.find(e => e.name === name)
-    if (!entry) throw new Error('该 server 不存在。')
-    return publicConfigSummary(entry.raw)
+    if (!entry) throw statusError(404, 'NOT_FOUND', '该 server 不存在。')
+    if (!entry.ok) throw statusError(400, 'INVALID_CONFIG', entry.error || '配置无效。')
+    const summary = publicConfigSummary(entry.raw)
+    if (summary.transport === 'stdio' && !summary.cwd) summary.cwd = project.root
+    return { name, summary, revision: project.file.revision, fingerprint: entry.fingerprint }
   }
 
   workspaceForAgent(agent) {
@@ -556,7 +583,9 @@ export class ProjectMcpManager {
     const projectNames = new Set(project.file.entries.map(entry => entry.name))
     const deny = [...new Set(hostTools
       .map(tool => tool.name)
-      .filter(name => [...projectNames].some(server => name.startsWith(`mcp__${server}__`))))].sort()
+      .filter(name => project.file.fileError
+        ? name.startsWith('mcp__')
+        : [...projectNames].some(server => name.startsWith(`mcp__${server}__`))))].sort()
     const denyKey = JSON.stringify(deny)
     if (state.denyKey !== denyKey) {
       try { state.restriction?.() } catch {}

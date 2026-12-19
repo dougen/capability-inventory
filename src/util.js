@@ -110,19 +110,22 @@ export function agentsHomeRoot() {
   return userDataRoot('DSH_AGENTS_HOME', '.agents')
 }
 
-export function resolveDisplayedPath(displayPath, projectRoot) {
+export function resolveDisplayedPath(displayPath, projectRoot, candidates = []) {
   if (!displayPath) return displayPath
-  for (const [prefix, root] of [['$DSH_HOME', dshHomeRoot()], ['$DSH_AGENTS_HOME', agentsHomeRoot()]]) {
-    if (displayPath === prefix) return root
-    if (displayPath.startsWith(`${prefix}/`) || displayPath.startsWith(`${prefix}\\`)) {
-      return path.join(root, displayPath.slice(prefix.length + 1))
-    }
+  const relative = path.resolve(projectRoot, displayPath)
+  if (candidates.some(candidate => normalizeForCompare(candidate) === normalizeForCompare(relative))) return relative
+  const home = os.homedir()
+  const globalDisplays = new Map([
+    ['~/.dsh/AGENTS.md', path.join(home, '.dsh', 'AGENTS.md')],
+    ['~/.agents/AGENTS.md', path.join(home, '.agents', 'AGENTS.md')],
+    ['$DSH_HOME/AGENTS.md', path.join(dshHomeRoot(), 'AGENTS.md')],
+    ['$DSH_AGENTS_HOME/AGENTS.md', path.join(agentsHomeRoot(), 'AGENTS.md')],
+  ])
+  if (process.platform === 'win32') {
+    for (const [display, resolved] of [...globalDisplays]) globalDisplays.set(display.replaceAll('/', '\\'), resolved)
   }
-  if (displayPath === '~') return os.homedir()
-  if (displayPath.startsWith('~/') || displayPath.startsWith('~\\')) {
-    return path.join(os.homedir(), displayPath.slice(2))
-  }
-  return path.isAbsolute(displayPath) ? displayPath : path.resolve(projectRoot, displayPath)
+  if (globalDisplays.has(displayPath)) return globalDisplays.get(displayPath)
+  return path.isAbsolute(displayPath) ? displayPath : relative
 }
 
 export function sanitizeForLog(text) {

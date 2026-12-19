@@ -62,6 +62,7 @@ window.__ModuleLoader__.load({
           registered: '已注册', active: '已生效', 'user-only': '仅用户可调用', 'not-injected': '未注入模型',
           connected: '已连接', connecting: '连接中', disconnected: '已断开', failed: '失败', disabled: '已停用',
           'pending-auth': '待授权', invalid: '配置无效', 'file-error': '文件错误', overridden: '被项目覆盖',
+          'waiting-session': '等待会话启动',
           visible: '已可见', unavailable: '不可见', present: '文件存在', absent: '未找到', injected: '已注入',
           unloaded: '按需未加载',
           'changed-disk': '磁盘已变更，尚未重新注入', 'pending-disk': '磁盘新增，尚未注入',
@@ -124,7 +125,7 @@ window.__ModuleLoader__.load({
           registered: 'Registered', active: 'Active', 'user-only': 'User-invocable only', 'not-injected': 'Not injected into model',
           connected: 'Connected', connecting: 'Connecting', disconnected: 'Disconnected', failed: 'Failed', disabled: 'Disabled',
           'pending-auth': 'Authorization required', invalid: 'Invalid configuration', 'file-error': 'File error',
-          overridden: 'Overridden by project', visible: 'Visible', unavailable: 'Not visible', present: 'File exists',
+          overridden: 'Overridden by project', 'waiting-session': 'Waiting for session', visible: 'Visible', unavailable: 'Not visible', present: 'File exists',
           unloaded: 'Not loaded (on-demand)',
           absent: 'Not found', injected: 'Injected', 'changed-disk': 'Changed on disk, not re-injected',
           'pending-disk': 'New on disk, not yet injected', 'removed-disk': 'Removed from disk, still in session',
@@ -161,40 +162,65 @@ window.__ModuleLoader__.load({
       } catch {
         throw new Error(`HTTP ${res.status}`)
       }
-      if (!res.ok || !payload?.ok) throw new Error(payload?.error?.message || `HTTP ${res.status}`)
+      if (!res.ok || !payload?.ok) {
+        const error = new Error(payload?.error?.message || `HTTP ${res.status}`)
+        error.status = res.status
+        error.code = payload?.error?.code
+        throw error
+      }
       return payload.data
+    }
+
+    function useAliveRef() {
+      const alive = useRef(true)
+      useEffect(() => {
+        alive.current = true
+        return () => { alive.current = false }
+      }, [])
+      return alive
     }
 
     function useSnapshot(path, active = true) {
       const [data, setData] = useState(undefined)
       const [error, setError] = useState('')
       const [loading, setLoading] = useState(true)
-      const alive = useRef(true)
+      const requestSeq = useRef(0)
+      const inFlight = useRef(false)
       const load = useCallback(async (quiet = false) => {
-        if (!path) { setLoading(false); return }
+        const requestId = ++requestSeq.current
+        if (!path) {
+          inFlight.current = false
+          setLoading(false)
+          return
+        }
         if (!quiet) setLoading(true)
+        inFlight.current = true
         try {
           const next = await api(path)
-          if (!alive.current) return
+          if (requestSeq.current !== requestId) return
           setData(next)
           setError('')
         } catch (err) {
-          if (alive.current) setError(err instanceof Error ? err.message : String(err))
+          if (requestSeq.current === requestId) setError(err instanceof Error ? err.message : String(err))
         } finally {
-          if (alive.current) setLoading(false)
+          if (requestSeq.current === requestId) {
+            inFlight.current = false
+            setLoading(false)
+          }
         }
       }, [path])
       useEffect(() => {
-        alive.current = true
         void load()
-        if (!active) return () => { alive.current = false }
-        const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(true) }, 2500)
-        const onFocus = () => void load(true)
-        const onVisibility = () => { if (document.visibilityState === 'visible') void load(true) }
+        if (!active) return () => { inFlight.current = false; requestSeq.current += 1 }
+        const refreshIfIdle = () => { if (!inFlight.current) void load(true) }
+        const timer = setInterval(() => { if (document.visibilityState === 'visible') refreshIfIdle() }, 2500)
+        const onFocus = refreshIfIdle
+        const onVisibility = () => { if (document.visibilityState === 'visible') refreshIfIdle() }
         window.addEventListener('focus', onFocus)
         document.addEventListener('visibilitychange', onVisibility)
         return () => {
-          alive.current = false
+          inFlight.current = false
+          requestSeq.current += 1
           clearInterval(timer)
           window.removeEventListener('focus', onFocus)
           document.removeEventListener('visibilitychange', onVisibility)
@@ -206,7 +232,7 @@ window.__ModuleLoader__.load({
     function toneFor(code) {
       if (['active', 'connected', 'visible', 'injected', 'effective', 'present', 'registered'].includes(code)) return 'ok'
       if (['failed', 'invalid', 'file-error'].includes(code)) return 'error'
-      if (['user-only', 'not-injected', 'pending-auth', 'pending-disk', 'changed-disk', 'disabled', 'overridden', 'unavailable', 'unloaded', 'connecting', 'removed-disk', 'absent', 'disconnected'].includes(code)) return 'warn'
+      if (['user-only', 'not-injected', 'pending-auth', 'pending-disk', 'changed-disk', 'disabled', 'overridden', 'waiting-session', 'unavailable', 'unloaded', 'connecting', 'removed-disk', 'absent', 'disconnected'].includes(code)) return 'warn'
       return 'neutral'
     }
 
@@ -495,6 +521,7 @@ window.__ModuleLoader__.load({
         groups.push({
           id: 'tools', title: t.toolsGroup, count: builtin.length + plugin.length,
           content: () => h(GroupSwitch, {
+            key: 'tools',
             scope: 'tools',
             label: t.toolsGroup,
             t,
@@ -522,7 +549,7 @@ window.__ModuleLoader__.load({
         }
         groups.push({
           id: 'skills', title: t.skillsGroup, count: allSkills.length,
-          content: () => h(GroupSwitch, { scope: 'skills', label: t.skillsGroup, t, query, onToggleSkill: toggleSkill, groups: skillGroups }),
+          content: () => h(GroupSwitch, { key: 'skills', scope: 'skills', label: t.skillsGroup, t, query, onToggleSkill: toggleSkill, groups: skillGroups }),
         })
       }
       if (byId.has('mcp')) {
@@ -548,7 +575,7 @@ window.__ModuleLoader__.load({
         }
         groups.push({
           id: 'mcp', title: t.mcpGroup, count: allMcp.length,
-          content: () => h(GroupSwitch, { scope: 'mcp', label: t.mcpGroup, t, query, onToggleSkill: toggleSkill, groups: mcpGroups }),
+          content: () => h(GroupSwitch, { key: 'mcp', scope: 'mcp', label: t.mcpGroup, t, query, onToggleSkill: toggleSkill, groups: mcpGroups }),
         })
       }
       if (byId.has('agents')) {
@@ -556,6 +583,7 @@ window.__ModuleLoader__.load({
         groups.push({
           id: 'agents', title: t.agentsGroup, count: agents.length,
           content: () => h(GroupSwitch, {
+            key: 'agents',
             scope: 'files', t, query,
             groups: [{
               id: 'all', title: t.agentsGroup, showCount: false, custom: true,
@@ -593,6 +621,7 @@ window.__ModuleLoader__.load({
         groups.push({
           id: 'other', title: t.otherInjections, count: prompt.length + runtime.length,
           content: () => h(GroupSwitch, {
+            key: 'other',
             scope: 'other',
             label: t.otherInjections,
             t,
@@ -713,6 +742,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
       const [confirmingClear, setConfirmingClear] = useState(false)
+      const aliveRef = useAliveRef()
       const loadUrl = readOnly
         ? readUrl
         : (basePath && item?.path ? `${basePath}/file?path=${encodeURIComponent(item.path)}` : '')
@@ -743,10 +773,15 @@ window.__ModuleLoader__.load({
             method: 'PUT',
             body: { path: item.path, content: value },
           })
+          if (!aliveRef.current) return
           setOriginal(result.content ?? value)
-          if (onDone) await onDone()
+          if (onDone) {
+            await onDone()
+            if (!aliveRef.current) return
+          }
           onClose()
         } catch (err) {
+          if (!aliveRef.current) return
           setError(err.message)
           setBusy(false)
         }
@@ -810,29 +845,58 @@ window.__ModuleLoader__.load({
     }
 
     function AuthDialog({ sessionId, name, t, onClose, onDone }) {
-      const [summary, setSummary] = useState(null)
+      const [details, setDetails] = useState(null)
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
+      const aliveRef = useAliveRef()
+      const summaryPath = `/session/${encodeURIComponent(sessionId)}/project-mcp/summary/${encodeURIComponent(name)}`
+      const authorizePath = `/session/${encodeURIComponent(sessionId)}/project-mcp/authorize/${encodeURIComponent(name)}`
       useEffect(() => {
         let cancelled = false
-        api(`/session/${encodeURIComponent(sessionId)}/project-mcp/summary/${encodeURIComponent(name)}`)
-          .then(result => { if (!cancelled) setSummary(result.summary) })
+        setDetails(null)
+        setError('')
+        api(summaryPath)
+          .then(result => { if (!cancelled) setDetails(result) })
           .catch(err => { if (!cancelled) setError(err.message) })
         return () => { cancelled = true }
-      }, [sessionId, name])
+      }, [summaryPath])
       async function approve() {
+        if (busy || !details?.revision || !details?.fingerprint) return
         setBusy(true); setError('')
         try {
-          await api(`/session/${encodeURIComponent(sessionId)}/project-mcp/authorize/${encodeURIComponent(name)}`, { method: 'POST' })
+          await api(authorizePath, {
+            method: 'POST',
+            body: { expectedRevision: details.revision, expectedFingerprint: details.fingerprint },
+          })
+          if (!aliveRef.current) return
           await onDone()
+          if (!aliveRef.current) return
           onClose()
         } catch (err) {
+          if (!aliveRef.current) return
+          if (err?.status === 409) {
+            try {
+              const fresh = await api(summaryPath)
+              if (!aliveRef.current) return
+              setDetails(fresh)
+              setError(err.message)
+              setBusy(false)
+              return
+            } catch (refreshError) {
+              if (!aliveRef.current) return
+              setDetails(null)
+              setError(refreshError.message)
+              setBusy(false)
+              return
+            }
+          }
           setError(err.message)
           setBusy(false)
         }
       }
+      const summary = details?.summary
       const rows = summary ? (summary.transport === 'stdio'
-        ? [[t.authCommand, summary.command], [t.authArgs, (summary.args || []).join(' ')], [t.authCwd, summary.cwd], [t.authEnv, (summary.envKeys || []).join(', ')]]
+        ? [[t.authCommand, summary.command], [t.authArgs, JSON.stringify(summary.args || [])], [t.authCwd, summary.cwd], [t.authEnv, (summary.envKeys || []).join(', ')]]
         : [[t.authUrl, summary.url], [t.authHeaders, (summary.headerKeys || []).join(', ')]]) : []
       return h(Dialog, { title: t.authTitle, onClose },
         h('p', { className: 'ci-dialog-lead' }, t.authBody),
@@ -843,7 +907,7 @@ window.__ModuleLoader__.load({
             h('dt', null, label), h('dd', null, value || '—')))) : null,
         h('div', { className: 'ci-dialog-actions' },
           h('button', { type: 'button', className: 'ci-btn', onClick: onClose }, t.cancel),
-          h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !summary, onClick: approve }, t.authConfirm)))
+          h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !details?.revision || !details?.fingerprint, onClick: approve }, t.authConfirm)))
     }
 
     function KeyValueRows({ label, value, onChange, t }) {
@@ -894,6 +958,7 @@ window.__ModuleLoader__.load({
       const [jsonText, setJsonText] = useState(() => JSON.stringify(withDefaultCwd(rawInitial), null, 2))
       const [error, setError] = useState(initial.error || '')
       const [busy, setBusy] = useState(false)
+      const aliveRef = useAliveRef()
       const set = patch => setEntry(prev => ({ ...prev, ...patch }))
       const isStdio = entry.transport === 'stdio'
       const transportValid = entry.transport === 'stdio' || entry.transport === 'streamable-http'
@@ -957,9 +1022,12 @@ window.__ModuleLoader__.load({
             method: 'PUT',
             body: { entry: outgoing, expectedRevision: revision },
           })
+          if (!aliveRef.current) return
           await onDone()
+          if (!aliveRef.current) return
           onClose()
         } catch (err) {
+          if (!aliveRef.current) return
           setError(err.message)
           setBusy(false)
         }
@@ -1034,6 +1102,7 @@ window.__ModuleLoader__.load({
       const [selectedKey, setSelectedKey] = useState('')
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
+      const aliveRef = useAliveRef()
       useEffect(() => {
         let alive = true
         setError('')
@@ -1059,9 +1128,12 @@ window.__ModuleLoader__.load({
             method: 'POST',
             body: { sourceRoot: selected.root, name: selected.name },
           })
+          if (!aliveRef.current) return
           await onDone()
+          if (!aliveRef.current) return
           onClose()
         } catch (err) {
+          if (!aliveRef.current) return
           setError(err.message)
           setBusy(false)
         }
@@ -1108,8 +1180,11 @@ window.__ModuleLoader__.load({
       const [authName, setAuthName] = useState(null)
       const [copyOpen, setCopyOpen] = useState(false)
       const [error, setError] = useState('')
-      const [busy, setBusy] = useState('')
+      const [pending, setPending] = useState(() => new Set())
+      const pendingRef = useRef(new Set())
+      const editSeq = useRef(0)
       const isGlobal = scope === 'global'
+      const unavailable = isGlobal && Boolean(data?.error)
       const basePath = isGlobal ? '/global-mcp' : `/session/${encodeURIComponent(sessionId)}/project-mcp`
       const title = isGlobal ? t.globalMcp : t.projectMcp
       const subtitle = isGlobal ? t.globalMcpSub : t.projectMcpSub
@@ -1124,44 +1199,75 @@ window.__ModuleLoader__.load({
       const extraItems = inventory.filter(item => !configuredNames.has(item.name)
         && (!needle || item.name.toLowerCase().includes(needle)))
       const encoded = name => encodeURIComponent(name)
+      function begin(key) {
+        if (pendingRef.current.has(key)) return false
+        pendingRef.current.add(key)
+        setPending(new Set(pendingRef.current))
+        return true
+      }
+      function end(key) {
+        if (!pendingRef.current.delete(key)) return
+        setPending(new Set(pendingRef.current))
+      }
       async function edit(name) {
-        setError(''); setBusy(`edit:${name}`)
+        const key = `edit:${name}`
+        if (!begin(key)) return
+        const token = ++editSeq.current
+        setError('')
         try {
           const result = await api(`${basePath}/edit/${encoded(name)}`)
+          if (editSeq.current !== token) return
           setEditor({ name, entry: result.entry, revision: result.revision, isNew: false, error: result.error || '' })
-        } catch (err) { setError(err.message) } finally { setBusy('') }
+        } catch (err) {
+          if (editSeq.current === token) setError(err.message)
+        } finally { end(key) }
       }
       function add() {
+        if (unavailable) return
+        editSeq.current += 1
         setError('')
         setEditor({ name: '', isNew: true, revision: data?.revision ?? '', entry: { transport: 'stdio', command: '', args: [], env: {}, enabled: true, toolLoading: 'eager' } })
       }
       async function toggle(server) {
-        setError(''); setBusy(`toggle:${server.name}`)
+        const key = `toggle:${server.name}`
+        if (!begin(key)) return
+        setError('')
         try {
-          const current = await api(`${basePath}/edit/${encoded(server.name)}`)
-          await api(`${basePath}/servers/${encoded(server.name)}`, {
-            method: 'PUT', body: { entry: { ...current.entry, enabled: server.enabled === false }, expectedRevision: current.revision },
-          })
+          const enabled = server.enabled === false
+          if (isGlobal) {
+            const current = await api(`${basePath}/edit/${encoded(server.name)}`)
+            await api(`${basePath}/servers/${encoded(server.name)}`, {
+              method: 'PUT', body: { entry: { ...current.entry, enabled }, expectedRevision: current.revision },
+            })
+          } else {
+            await api(`${basePath}/toggle/${encoded(server.name)}`, {
+              method: 'POST', body: { enabled, expectedRevision: data?.revision ?? '' },
+            })
+          }
           await refresh()
-        } catch (err) { setError(err.message) } finally { setBusy('') }
+        } catch (err) { setError(err.message) } finally { end(key) }
       }
       async function remove(name) {
         if (!window.confirm(deleteQuestion)) return
+        const key = `remove:${name}`
+        if (!begin(key)) return
         setError('')
         try {
           await api(`${basePath}/servers/${encoded(name)}`, {
             method: 'DELETE', body: { expectedRevision: data?.revision ?? '' },
           })
           await refresh()
-        } catch (err) { setError(err.message) }
+        } catch (err) { setError(err.message) } finally { end(key) }
       }
       async function revoke(name) {
         if (!window.confirm(t.authRevokeConfirm)) return
+        const key = `revoke:${name}`
+        if (!begin(key)) return
         setError('')
         try {
           await api(`${basePath}/revoke/${encoded(name)}`, { method: 'POST' })
           await refresh()
-        } catch (err) { setError(err.message) }
+        } catch (err) { setError(err.message) } finally { end(key) }
       }
       const done = async () => { await refresh() }
       const sectionId = `ci-${scope}-mcp`
@@ -1175,7 +1281,7 @@ window.__ModuleLoader__.load({
               : null,
             h('p', { className: 'ci-note' }, subtitle)),
           h('div', { className: 'ci-card-head-actions' },
-            h('button', { type: 'button', className: 'ci-btn ci-btn-primary', onClick: add }, `＋ ${t.addServer}`),
+            h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: unavailable, onClick: add }, `＋ ${t.addServer}`),
             !isGlobal
               ? h('button', { type: 'button', className: 'ci-btn ci-btn-primary', onClick: () => setCopyOpen(true) },
                 h('svg', {
@@ -1189,9 +1295,10 @@ window.__ModuleLoader__.load({
                 h('span', null, t.copyFromExisting))
               : null)),
         error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null,
+        data?.error ? h('p', { className: 'ci-error', role: 'alert' }, data.error) : null,
         data?.fileError ? h('p', { className: 'ci-error', role: 'alert' }, data.fileError) : null,
         servers.length === 0 && extraItems.length === 0
-          ? h('p', { className: 'ci-empty' }, allServers.length || inventory.length ? t.noMatches : t.empty)
+          ? (unavailable ? null : h('p', { className: 'ci-empty' }, allServers.length || inventory.length ? t.noMatches : t.empty))
           : h('ul', { className: 'ci-card-grid ci-project-grid' }, [
             ...servers.map(server => {
             const tools = inventory.find(item => item.name === server.name)?.tools || []
@@ -1203,7 +1310,7 @@ window.__ModuleLoader__.load({
                 'aria-checked': server.enabled === true,
                 'aria-label': `${server.name}：${server.enabled ? t.disable : t.enable}`,
                 title: server.enabled ? t.disable : t.enable,
-                disabled: busy === `toggle:${server.name}`,
+                disabled: pending.has(`toggle:${server.name}`),
                 onClick: () => toggle(server),
               }, h('span', { className: 'ci-switch-thumb', 'aria-hidden': true }))
               : null
@@ -1215,15 +1322,12 @@ window.__ModuleLoader__.load({
               tools.length ? h(ToolDisclosure, { tools, t }) : null,
               h('div', { className: 'ci-row-footer' },
                 h('div', { className: 'ci-row-actions' },
-                  !isGlobal && server.authorized && server.status.code === 'pending-auth'
-                    ? h('button', { type: 'button', className: 'ci-btn ci-btn-primary ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
-                    : null,
                   !isGlobal && server.valid && !server.authorized
                     ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
                     : null,
-                  h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: busy === `edit:${server.name}`, onClick: () => edit(server.name) }, t.edit),
+                  h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: pending.has(`edit:${server.name}`), onClick: () => edit(server.name) }, t.edit),
                   !isGlobal && server.authorized
-                    ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => revoke(server.name) }, t.revoke)
+                    ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: pending.has(`revoke:${server.name}`), onClick: () => revoke(server.name) }, t.revoke)
                     : null,
                   isGlobal && server.inherited
                     ? h('span', { className: 'ci-inherited-note', title: t.inheritedServerHint }, t.inheritedServer)
@@ -1231,7 +1335,7 @@ window.__ModuleLoader__.load({
                   h('button', {
                     type: 'button',
                     className: 'ci-btn ci-btn-small ci-btn-danger',
-                    disabled: isGlobal && server.inherited,
+                    disabled: (isGlobal && server.inherited) || pending.has(`remove:${server.name}`),
                     title: isGlobal && server.inherited ? t.inheritedServerHint : undefined,
                     onClick: () => remove(server.name),
                   }, t.delete)),
@@ -1242,9 +1346,9 @@ window.__ModuleLoader__.load({
             ...extraItems.map(item => h(McpCard, { key: `inventory:${item.sourceKind}:${item.name}`, item, t })),
           ]),
         !data ? h('p', { className: 'ci-empty' }, t.loading) : null,
-        editor ? h(ServerEditor, { scope, sessionId, projectRoot: projectPath, initial: editor, t, onClose: () => setEditor(null), onDone: done }) : null,
-        !isGlobal && copyOpen ? h(CopyDialog, { sessionId, t, onClose: () => setCopyOpen(false), onDone: done }) : null,
-        !isGlobal && authName ? h(AuthDialog, { sessionId, name: authName, t, onClose: () => setAuthName(null), onDone: done }) : null)
+        editor ? h(ServerEditor, { key: `editor:${scope}:${editor.isNew ? 'new' : editor.name}`, scope, sessionId, projectRoot: projectPath, initial: editor, t, onClose: () => setEditor(null), onDone: done }) : null,
+        !isGlobal && copyOpen ? h(CopyDialog, { key: `copy:${sessionId}`, sessionId, t, onClose: () => setCopyOpen(false), onDone: done }) : null,
+        !isGlobal && authName ? h(AuthDialog, { key: `auth:${sessionId}:${authName}`, sessionId, name: authName, t, onClose: () => setAuthName(null), onDone: done }) : null)
     }
 
     const CSS = `
@@ -1431,6 +1535,12 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ci-toolbar' }, h('button', { type: 'button', className: 'ci-btn', onClick: onRefresh }, t.refresh)))
     }
 
+    function CollectionErrors({ errors }) {
+      if (!Array.isArray(errors) || errors.length === 0) return null
+      return h(React.Fragment, null, errors.map((message, index) =>
+        h('p', { key: index, className: 'ci-warning', role: 'alert' }, String(message))))
+    }
+
     function GlobalPage({ ctx }) {
       const lang = useLocale(ctx)
       const t = STR[lang]
@@ -1445,6 +1555,7 @@ window.__ModuleLoader__.load({
         h('div', { className: 'ci-inner' },
           h(PageHeader, { title: t.globalTitle, t, onRefresh: () => refresh() }),
           error && data ? h('p', { className: 'ci-error', role: 'alert' }, `${t.error}：${error}`) : null,
+          h(CollectionErrors, { errors: data?.errors }),
           h(LoadingState, { t, error, onRetry: () => refresh(), data }),
           data ? h(InventoryTabs, {
             snapshot: data,
@@ -1480,6 +1591,7 @@ window.__ModuleLoader__.load({
             h('p', { className: 'ci-note' }, `${t.cwd}：${data.cwd}`),
             data.agentLive === false ? h('p', { className: 'ci-warning' }, t.noAgent) : null,
             data.skillSettingsError ? h('p', { className: 'ci-warning', role: 'alert' }, `${t.skillSettingsError}：${data.skillSettingsError}`) : null,
+            h(CollectionErrors, { errors: data.errors }),
             h(InventoryTabs, {
               snapshot: data,
               t,

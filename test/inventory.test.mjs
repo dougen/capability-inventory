@@ -250,3 +250,48 @@ test('session injection view reads prompt blocks with the live Agent scope and j
   await assert.rejects(() => readSessionInjection(ctx, 'session-1', 'runtime-source', 'user'), error => error.status === 404)
   await assert.rejects(() => readSessionInjection(ctx, 'missing', 'system-prompt', 'style'), error => error.status === 404)
 })
+
+test('inventory reports collection failures and passes a timeout signal to skill snapshots', async () => {
+  const root = path.join(os.tmpdir(), 'capinv-collection-errors')
+  const agent = { session: { id: 'session-1', header: { cwd: root } }, ctx: { tools: {} } }
+  let liveAgents = []
+  const observed = []
+  const ctx = {
+    get(name) {
+      if (name === 'tools') return { getAll: () => [] }
+      if (name === 'agents') return { list: () => liveAgents, get: id => id === 'session-1' ? agent : undefined }
+      if (name === 'workingDirectory') return { get: () => root, host: () => undefined }
+      if (name === 'skills') {
+        return {
+          async snapshot(options) {
+            observed.push(options)
+            throw new Error('skills unavailable')
+          },
+        }
+      }
+      if (name === 'systemPrompt') return { async assemble() { throw new Error('prompt unavailable') } }
+      if (name === 'sessionQuery') return { async readSession() { return { session: { cwd: root }, events: [] } } }
+      return undefined
+    },
+  }
+
+  const global = await buildGlobalInventory(ctx, null)
+  assert.deepEqual(global.groups.find(group => group.id === 'skills').items, [])
+  assert.ok(global.errors.some(message => message.includes('全局技能清单读取失败') && message.includes('skills unavailable')))
+  assert.ok(global.errors.some(message => message.includes('系统提示读取失败') && message.includes('prompt unavailable')))
+  assert.ok(observed.length > 0)
+  assert.ok(observed.every(options => options.signal instanceof AbortSignal))
+
+  liveAgents = [agent]
+  observed.length = 0
+  const manager = {
+    ensureProject: () => ({ file: { filePath: 'mcp.json' } }),
+    refreshProject: async () => {},
+    snapshot: async () => ({ servers: [] }),
+  }
+  const session = await buildSessionInventory(ctx, manager, 'session-1', null)
+  assert.deepEqual(session.groups.find(group => group.id === 'skills').items, [])
+  assert.ok(session.errors.some(message => message.includes('技能清单读取失败') && message.includes('skills unavailable')))
+  assert.ok(session.errors.some(message => message.includes('系统提示读取失败') && message.includes('prompt unavailable')))
+  assert.ok(observed[0].signal instanceof AbortSignal)
+})

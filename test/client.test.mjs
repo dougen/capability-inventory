@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const instrumented = source.replace(
   '    return plugin',
-  '    return { plugin, testExports: { KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard } }',
+  '    return { plugin, testExports: { KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot } }',
 )
 assert.notEqual(instrumented, source)
 
@@ -137,14 +137,33 @@ function loadTestExports() {
         })
       },
     },
+    addEventListener() {},
+    removeEventListener() {},
   })
   assert.equal(loaded, undefined)
   assert.ok(plugin?.testExports)
   return plugin.testExports
 }
 
-const { KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard } = loadTestExports()
+const {
+  KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot,
+} = loadTestExports()
 const labels = new Proxy({}, { get: (_target, property) => String(property) })
+
+function deferred() {
+  let resolve
+  let reject
+  const promise = new Promise((res, rej) => { resolve = res; reject = rej })
+  return { promise, resolve, reject }
+}
+
+function okResponse(data) {
+  return { ok: true, status: 200, json: async () => ({ ok: true, data }) }
+}
+
+async function flushAsync() {
+  await new Promise(resolve => setTimeout(resolve, 0))
+}
 
 function walk(node, out = []) {
   if (node === null || node === undefined || typeof node !== 'object') return out
@@ -450,5 +469,530 @@ test('ItemCard adds a view action only for cards that provide an onView handler'
     assert.match(viewable.tree.props.className, /ci-other-card/)
   } finally {
     viewable.unmount()
+  }
+})
+
+test('project MCP toggle uses the enable-only endpoint with the snapshot revision', async () => {
+  const previousFetch = globalThis.fetch
+  const requests = []
+  let refreshes = 0
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({
+      url,
+      method: options.method || 'GET',
+      body: options.body ? JSON.parse(options.body) : undefined,
+    })
+    return okResponse({ snapshot: {} })
+  }
+  try {
+    const view = createRuntime(McpManagerCard, {
+      scope: 'project',
+      sessionId: 'session-1',
+      data: {
+        revision: 'r1',
+        projectRoot: '/project',
+        servers: [{
+          name: 'pending', enabled: true, valid: true, authorized: false,
+          status: { code: 'pending-auth' }, tools: [], toolLoading: 'eager',
+        }],
+      },
+      t: labels,
+      refresh() { refreshes += 1 },
+      inventory: [],
+      query: '',
+    })
+    try {
+      const toggle = find(view.tree, node => node.props.role === 'switch')
+      assert.ok(toggle)
+      toggle.props.onClick()
+      await flushAsync()
+      assert.deepEqual(requests, [{
+        url: '/api/capability-inventory/session/session-1/project-mcp/toggle/pending',
+        method: 'POST',
+        body: { enabled: false, expectedRevision: 'r1' },
+      }])
+      assert.equal(refreshes, 1)
+    } finally {
+      view.unmount()
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('global MCP snapshot errors are shown and disable adding servers', () => {
+  const view = createRuntime(McpManagerCard, {
+    scope: 'global',
+    data: { revision: 0, servers: [], error: 'settings unavailable' },
+    t: labels,
+    refresh() {},
+    inventory: [],
+    query: '',
+  })
+  try {
+    const alert = find(view.tree, node => node.props.role === 'alert' && node.props.className === 'ci-error')
+    assert.ok(alert)
+    assert.equal(alert.children.join(''), 'settings unavailable')
+    const add = find(view.tree, node => node.type === 'button'
+      && node.children.some(child => typeof child === 'string' && child.includes('addServer')))
+    assert.ok(add)
+    assert.equal(add.props.disabled, true)
+    assert.equal(find(view.tree, node => node.props.className === 'ci-empty' && node.children.includes('empty')), undefined)
+  } finally {
+    view.unmount()
+  }
+})
+
+test('AuthDialog binds authorization to the reviewed version and shows effective cwd and arguments', async () => {
+  const previousFetch = globalThis.fetch
+  const requests = []
+  let done = 0
+  let closed = 0
+  globalThis.fetch = async (url, options = {}) => {
+    const method = options.method || 'GET'
+    requests.push({ url, method, body: options.body ? JSON.parse(options.body) : undefined })
+    if (method === 'GET') {
+      return okResponse({
+        name: 'srv',
+        summary: {
+          transport: 'stdio',
+          command: 'node',
+          args: ['a b', 'c\nd'],
+          cwd: '/project',
+          envKeys: ['TOKEN'],
+        },
+        revision: 'r1',
+        fingerprint: 'fp1',
+      })
+    }
+    return okResponse({ snapshot: {} })
+  }
+  try {
+    const view = createRuntime(AuthDialog, {
+      sessionId: 'session-1',
+      name: 'srv',
+      t: labels,
+      onClose() { closed += 1 },
+      async onDone() { done += 1 },
+    })
+    try {
+      await flushAsync()
+      const summaryValue = label => {
+        const row = walk(view.tree).find(node => node.props.className === 'ci-summary-row'
+          && walk(node).some(child => child.type === 'dt' && child.children.includes(label)))
+        assert.ok(row)
+        return walk(row).find(child => child.type === 'dd').children.join('')
+      }
+      assert.equal(summaryValue('authArgs'), JSON.stringify(['a b', 'c\nd']))
+      assert.equal(summaryValue('authCwd'), '/project')
+      const confirm = find(view.tree, node => node.type === 'button' && node.children.includes('authConfirm'))
+      assert.equal(Boolean(confirm.props.disabled), false)
+      await confirm.props.onClick()
+      assert.deepEqual(requests, [
+        {
+          url: '/api/capability-inventory/session/session-1/project-mcp/summary/srv',
+          method: 'GET',
+          body: undefined,
+        },
+        {
+          url: '/api/capability-inventory/session/session-1/project-mcp/authorize/srv',
+          method: 'POST',
+          body: { expectedRevision: 'r1', expectedFingerprint: 'fp1' },
+        },
+      ])
+      assert.equal(done, 1)
+      assert.equal(closed, 1)
+    } finally {
+      view.unmount()
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('AuthDialog refreshes the summary after an authorization revision conflict', async () => {
+  const previousFetch = globalThis.fetch
+  const authorizations = []
+  let summaryReads = 0
+  let done = 0
+  let closed = 0
+  globalThis.fetch = async (url, options = {}) => {
+    if ((options.method || 'GET') === 'GET') {
+      summaryReads += 1
+      return okResponse({
+        name: 'srv',
+        summary: {
+          transport: 'stdio',
+          command: 'node',
+          args: [summaryReads === 1 ? 'old.mjs' : 'new.mjs'],
+          cwd: '/project',
+          envKeys: [],
+        },
+        revision: `r${summaryReads}`,
+        fingerprint: `fp${summaryReads}`,
+      })
+    }
+    authorizations.push(JSON.parse(options.body))
+    if (authorizations.length === 1) {
+      return {
+        ok: false,
+        status: 409,
+        json: async () => ({ ok: false, error: { code: 'REVISION_CONFLICT', message: '配置已变化' } }),
+      }
+    }
+    return okResponse({ snapshot: {} })
+  }
+  try {
+    const view = createRuntime(AuthDialog, {
+      sessionId: 'session-1',
+      name: 'srv',
+      t: labels,
+      onClose() { closed += 1 },
+      async onDone() { done += 1 },
+    })
+    try {
+      await flushAsync()
+      let confirm = find(view.tree, node => node.type === 'button' && node.children.includes('authConfirm'))
+      await confirm.props.onClick()
+      assert.deepEqual(authorizations, [{ expectedRevision: 'r1', expectedFingerprint: 'fp1' }])
+      assert.equal(summaryReads, 2)
+      assert.ok(find(view.tree, node => node.props.className === 'ci-error'
+        && node.children.includes('配置已变化')))
+      const refreshedArgs = walk(view.tree).find(node => node.props.className === 'ci-summary-row'
+        && walk(node).some(child => child.type === 'dt' && child.children.includes('authArgs')))
+      assert.equal(walk(refreshedArgs).find(child => child.type === 'dd').children.join(''), JSON.stringify(['new.mjs']))
+      confirm = find(view.tree, node => node.type === 'button' && node.children.includes('authConfirm'))
+      assert.equal(Boolean(confirm.props.disabled), false)
+      await confirm.props.onClick()
+      assert.deepEqual(authorizations, [
+        { expectedRevision: 'r1', expectedFingerprint: 'fp1' },
+        { expectedRevision: 'r2', expectedFingerprint: 'fp2' },
+      ])
+      assert.equal(done, 1)
+      assert.equal(closed, 1)
+    } finally {
+      view.unmount()
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('closing an async dialog prevents stale completion callbacks', async () => {
+  const previousFetch = globalThis.fetch
+
+  const pendingSave = deferred()
+  globalThis.fetch = async () => pendingSave.promise
+  let editorClosed = 0
+  let editorDone = 0
+  const editor = createRuntime(ServerEditor, {
+    scope: 'project',
+    sessionId: 'session-1',
+    projectRoot: '/project',
+    initial: {
+      name: 'server',
+      entry: { transport: 'stdio', command: 'node', args: [], env: {} },
+      revision: 'r1',
+      isNew: false,
+      error: '',
+    },
+    t: labels,
+    onClose() { editorClosed += 1 },
+    onDone() { editorDone += 1 },
+  })
+  try {
+    const form = find(editor.tree, node => node.type === 'form')
+    const saving = form.props.onSubmit({ preventDefault() {} })
+    await flushAsync()
+    editor.unmount()
+    pendingSave.resolve(okResponse({}))
+    await saving
+    assert.equal(editorClosed, 0)
+    assert.equal(editorDone, 0)
+  } finally {
+    editor.unmount()
+  }
+
+  const pendingAuthorize = deferred()
+  globalThis.fetch = async (url, options = {}) => (options.method || 'GET') === 'GET'
+    ? okResponse({
+      name: 'srv',
+      summary: { transport: 'stdio', command: 'node', args: [], cwd: '/project', envKeys: [] },
+      revision: 'r1',
+      fingerprint: 'fp1',
+    })
+    : pendingAuthorize.promise
+  let authClosed = 0
+  let authDone = 0
+  const auth = createRuntime(AuthDialog, {
+    sessionId: 'session-1',
+    name: 'srv',
+    t: labels,
+    onClose() { authClosed += 1 },
+    async onDone() { authDone += 1 },
+  })
+  try {
+    await flushAsync()
+    const confirm = find(auth.tree, node => node.type === 'button' && node.children.includes('authConfirm'))
+    const approving = confirm.props.onClick()
+    await flushAsync()
+    auth.unmount()
+    pendingAuthorize.resolve(okResponse({ snapshot: {} }))
+    await approving
+    assert.equal(authClosed, 0)
+    assert.equal(authDone, 0)
+  } finally {
+    auth.unmount()
+  }
+
+  const pendingCopy = deferred()
+  let copied = false
+  globalThis.fetch = async (url, options = {}) => {
+    if ((options.method || 'GET') === 'GET') {
+      return okResponse({ sources: [{ root: '/source', title: 'Source', name: 'srv', canCopy: true }] })
+    }
+    copied = true
+    return pendingCopy.promise
+  }
+  let copyClosed = 0
+  let copyDone = 0
+  const copy = createRuntime(CopyDialog, {
+    sessionId: 'session-1',
+    t: labels,
+    onClose() { copyClosed += 1 },
+    async onDone() { copyDone += 1 },
+  })
+  try {
+    await flushAsync()
+    find(copy.tree, node => node.type === 'input' && node.props.type === 'radio').props.onChange()
+    const confirm = find(copy.tree, node => node.type === 'button' && node.children.includes('copyConfirm'))
+    const copying = confirm.props.onClick()
+    await flushAsync()
+    assert.equal(copied, true)
+    copy.unmount()
+    pendingCopy.resolve(okResponse({}))
+    await copying
+    assert.equal(copyClosed, 0)
+    assert.equal(copyDone, 0)
+  } finally {
+    copy.unmount()
+  }
+
+  const pendingFile = deferred()
+  let fileSaved = false
+  globalThis.fetch = async (url, options = {}) => {
+    if ((options.method || 'GET') === 'GET') return okResponse({ content: 'original text' })
+    fileSaved = true
+    return pendingFile.promise
+  }
+  let fileClosed = 0
+  let fileDone = 0
+  const file = createRuntime(AgentsDialog, {
+    basePath: '/session/session-1/agents',
+    item: { name: 'AGENTS.md', path: '/project/AGENTS.md' },
+    t: labels,
+    onClose() { fileClosed += 1 },
+    async onDone() { fileDone += 1 },
+  })
+  try {
+    await flushAsync()
+    const content = find(file.tree, node => node.type === 'textarea'
+      && String(node.props.className).includes('ci-agent-content'))
+    content.props.onChange({ target: { value: 'changed text' } })
+    const save = find(file.tree, node => node.type === 'button' && node.children.includes('save'))
+    const saving = save.props.onClick()
+    await flushAsync()
+    assert.equal(fileSaved, true)
+    file.unmount()
+    pendingFile.resolve(okResponse({ content: 'changed text' }))
+    await saving
+    assert.equal(fileClosed, 0)
+    assert.equal(fileDone, 0)
+  } finally {
+    file.unmount()
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('useSnapshot ignores stale responses after a newer refresh succeeds', async () => {
+  const previousFetch = globalThis.fetch
+  const pending = [deferred(), deferred(), deferred()]
+  let calls = 0
+  globalThis.fetch = async () => pending[calls++].promise
+  function SnapshotProbe({ path, active = false }) {
+    const snapshot = useSnapshot(path, active)
+    return {
+      type: 'div',
+      props: {
+        data: snapshot.data,
+        error: snapshot.error,
+        loading: snapshot.loading,
+        refresh: snapshot.refresh,
+      },
+      children: [],
+    }
+  }
+  const view = createRuntime(SnapshotProbe, { path: '/session/session-1' })
+  try {
+    assert.equal(calls, 1)
+    const olderFailure = view.tree.props.refresh(true)
+    const newest = view.tree.props.refresh(true)
+    assert.equal(calls, 3)
+    pending[2].resolve(okResponse({ version: 'latest' }))
+    await newest
+    await flushAsync()
+    assert.deepEqual(view.tree.props.data, { version: 'latest' })
+    assert.equal(view.tree.props.error, '')
+
+    pending[1].reject(new Error('stale failure'))
+    await olderFailure
+    await flushAsync()
+    assert.deepEqual(view.tree.props.data, { version: 'latest' })
+    assert.equal(view.tree.props.error, '')
+
+    pending[0].resolve(okResponse({ version: 'stale' }))
+    await flushAsync()
+    assert.deepEqual(view.tree.props.data, { version: 'latest' })
+    assert.equal(view.tree.props.error, '')
+  } finally {
+    view.unmount()
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('useSnapshot lets a slow response finish across background ticks', async () => {
+  const previousFetch = globalThis.fetch
+  const previousWindow = globalThis.window
+  const previousDocument = globalThis.document
+  const previousSetInterval = globalThis.setInterval
+  const previousClearInterval = globalThis.clearInterval
+  const pending = [deferred(), deferred()]
+  let calls = 0
+  let tick
+  globalThis.fetch = async () => pending[calls++].promise
+  globalThis.window = { addEventListener() {}, removeEventListener() {} }
+  globalThis.document = { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} }
+  globalThis.setInterval = callback => { tick = callback; return 1 }
+  globalThis.clearInterval = () => {}
+  function SnapshotProbe({ path }) {
+    const snapshot = useSnapshot(path, true)
+    return {
+      type: 'div',
+      props: {
+        data: snapshot.data,
+        error: snapshot.error,
+        loading: snapshot.loading,
+        refresh: snapshot.refresh,
+      },
+      children: [],
+    }
+  }
+  let view
+  try {
+    view = createRuntime(SnapshotProbe, { path: '/session/session-1' })
+    assert.equal(calls, 1)
+    assert.equal(typeof tick, 'function')
+    tick()
+    assert.equal(calls, 1, 'background tick must not supersede an in-flight request')
+    pending[0].resolve(okResponse({ version: 'first' }))
+    await flushAsync()
+    assert.deepEqual(view.tree.props.data, { version: 'first' })
+    assert.equal(view.tree.props.loading, false)
+
+    tick()
+    assert.equal(calls, 2)
+    tick()
+    assert.equal(calls, 2, 'subsequent ticks wait for the second request')
+    pending[1].resolve(okResponse({ version: 'second' }))
+    await flushAsync()
+    assert.deepEqual(view.tree.props.data, { version: 'second' })
+    assert.equal(view.tree.props.error, '')
+  } finally {
+    view?.unmount()
+    globalThis.fetch = previousFetch
+    globalThis.window = previousWindow
+    globalThis.document = previousDocument
+    globalThis.setInterval = previousSetInterval
+    globalThis.clearInterval = previousClearInterval
+  }
+})
+
+test('McpManagerCard keeps the latest edit response and releases only its own pending key', async () => {
+  const previousFetch = globalThis.fetch
+  const pending = { alpha: deferred(), beta: deferred() }
+  globalThis.fetch = async url => {
+    if (String(url).endsWith('/edit/alpha')) return pending.alpha.promise
+    if (String(url).endsWith('/edit/beta')) return pending.beta.promise
+    throw new Error(`Unexpected request: ${url}`)
+  }
+  const server = name => ({
+    name, enabled: true, valid: true, authorized: false,
+    status: { code: 'pending-auth' }, tools: [], toolLoading: 'eager',
+  })
+  const view = createRuntime(McpManagerCard, {
+    scope: 'project',
+    sessionId: 'session-1',
+    data: { revision: 'r1', projectRoot: '/project', servers: [server('alpha'), server('beta')] },
+    t: labels,
+    refresh() {},
+    inventory: [],
+    query: '',
+  })
+  const editButtons = () => walk(view.tree).filter(node => node.type === 'button' && node.children.includes('edit'))
+  try {
+    editButtons()[0].props.onClick()
+    editButtons()[1].props.onClick()
+    await flushAsync()
+    pending.beta.resolve(okResponse({ entry: { transport: 'stdio', command: 'beta' }, revision: 'rb' }))
+    await flushAsync()
+    let editor = walk(view.tree).find(node => node.type === ServerEditor)
+    assert.equal(editor?.props.initial.name, 'beta')
+    assert.equal(editButtons()[0].props.disabled, true, 'alpha is still pending after beta finishes')
+    assert.equal(editButtons()[1].props.disabled, false)
+
+    pending.alpha.resolve(okResponse({ entry: { transport: 'stdio', command: 'alpha' }, revision: 'ra' }))
+    await flushAsync()
+    editor = walk(view.tree).find(node => node.type === ServerEditor)
+    assert.equal(editor?.props.initial.name, 'beta', 'the older edit response must not replace beta')
+    assert.equal(editButtons()[0].props.disabled, false)
+  } finally {
+    view.unmount()
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('authorized project MCP servers waiting for a session do not offer authorization again', () => {
+  const view = createRuntime(McpManagerCard, {
+    scope: 'project',
+    sessionId: 'session-1',
+    data: {
+      revision: 'r1',
+      projectRoot: '/project',
+      servers: [{
+        name: 'ready', enabled: true, valid: true, authorized: true,
+        status: { code: 'waiting-session' }, tools: [], toolLoading: 'eager',
+      }],
+    },
+    t: labels,
+    refresh() {},
+    inventory: [],
+    query: '',
+  })
+  try {
+    const authorize = find(view.tree, node => node.type === 'button' && node.children.includes('authorizeShort'))
+    assert.equal(authorize, undefined)
+    assert.ok(find(view.tree, node => node.props.role === 'switch'))
+  } finally {
+    view.unmount()
+  }
+})
+
+test('CollectionErrors renders each collection failure', () => {
+  const view = createRuntime(CollectionErrors, { errors: ['skills down', 'prompt down'] })
+  try {
+    const alerts = walk(view.tree).filter(node => node.props.role === 'alert' && node.props.className === 'ci-warning')
+    assert.deepEqual(alerts.map(node => node.children.join('')), ['skills down', 'prompt down'])
+  } finally {
+    view.unmount()
   }
 })

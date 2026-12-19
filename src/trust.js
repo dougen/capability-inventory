@@ -4,6 +4,13 @@ import { atomicWriteJson, isRecord, isSkillName, normalizeForCompare, pluginConf
 
 const EMPTY_CONFIG = { version: 1, approvals: [], disabledSkills: [], projectDisabledSkills: {}, disabledTools: [] }
 
+function normalizeApprovals(value) {
+  return value.filter(record => isRecord(record)
+    && typeof record.projectRoot === 'string' && record.projectRoot.trim().length > 0
+    && typeof record.serverName === 'string' && record.serverName.length > 0
+    && typeof record.fingerprint === 'string' && record.fingerprint.length > 0)
+}
+
 function normalizeDisabledTools(value) {
   if (value === undefined) return []
   if (!Array.isArray(value) || value.some(name => typeof name !== 'string' || !name || name.length > 128)) {
@@ -39,7 +46,10 @@ function normalizeProjectDisabledSkills(value) {
 }
 
 function sameKey(record, projectRoot, serverName) {
-  return normalizeForCompare(record.projectRoot) === normalizeForCompare(projectRoot) && record.serverName === serverName
+  return isRecord(record)
+    && typeof record.projectRoot === 'string'
+    && normalizeForCompare(record.projectRoot) === normalizeForCompare(projectRoot)
+    && record.serverName === serverName
 }
 
 /** The plugin's single settings file: MCP approvals and global/project skill switches. */
@@ -63,7 +73,7 @@ export class TrustStore {
     }
     return {
       version: 1,
-      approvals: parsed.approvals,
+      approvals: normalizeApprovals(parsed.approvals),
       disabledSkills: normalizeDisabledSkills(parsed.disabledSkills),
       projectDisabledSkills: normalizeProjectDisabledSkills(parsed.projectDisabledSkills),
       disabledTools: normalizeDisabledTools(parsed.disabledTools),

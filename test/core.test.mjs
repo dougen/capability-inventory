@@ -4,7 +4,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { fingerprintConfig, projectRootFor, stableStringify } from '../src/util.js'
+import { dshHomeRoot, fingerprintConfig, projectRootFor, resolveDisplayedPath, stableStringify } from '../src/util.js'
 import { TrustStore } from '../src/trust.js'
 import { SkillAccess } from '../src/skill-settings.js'
 import { GlobalMcpManager } from '../src/global-mcp.js'
@@ -15,6 +15,7 @@ import {
   readProjectFile,
   readRawEntryForEdit,
   projectMcpPath,
+  setProjectServerEnabled,
   validateServerEntry,
 } from '../src/project-file.js'
 
@@ -33,6 +34,17 @@ test('project root is the nearest ancestor with .git', async () => {
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+test('displayed instruction paths prefer project candidates and expand only known DSH global files', () => {
+  const root = path.join(os.tmpdir(), 'capinv-display-root')
+  const projectFile = path.join(root, '~', 'AGENTS.md')
+  assert.equal(resolveDisplayedPath('~/AGENTS.md', root, [projectFile]), projectFile)
+  assert.equal(resolveDisplayedPath('~/AGENTS.md', root, []), projectFile)
+  assert.equal(resolveDisplayedPath('~/.dsh/AGENTS.md', root, []), path.join(os.homedir(), '.dsh', 'AGENTS.md'))
+  assert.equal(resolveDisplayedPath('$DSH_HOME/AGENTS.md', root, []), path.join(dshHomeRoot(), 'AGENTS.md'))
+  const literalHome = path.join(root, '$DSH_HOME', 'AGENTS.md')
+  assert.equal(resolveDisplayedPath('$DSH_HOME/AGENTS.md', root, [literalHome]), literalHome)
 })
 
 test('fingerprint ignores enabled and is key-order independent', () => {
@@ -58,6 +70,30 @@ test('trust store keeps all approvals in one profile JSON', async () => {
     assert.equal(parsed.version, 1)
     assert.equal(parsed.approvals.length, 1)
     assert.equal(await store.isApproved('/project/a', 'two', 'fp2'), true)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('trust store ignores malformed approval records instead of failing authorization checks', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-trust-invalid-'))
+  try {
+    const file = path.join(root, 'data', 'capability-inventory', 'config.json')
+    await mkdir(path.dirname(file), { recursive: true })
+    await writeFile(file, JSON.stringify({
+      version: 1,
+      approvals: [
+        null,
+        'oops',
+        { projectRoot: 42, serverName: 'bad-root', fingerprint: 'fp' },
+        { projectRoot: '/project/a', serverName: 'missing-fp', fingerprint: '' },
+        { projectRoot: '/project/a', serverName: 'one', fingerprint: 'fp1' },
+      ],
+    }), 'utf8')
+    const store = new TrustStore(file)
+    assert.equal(await store.isApproved('/project/a', 'one', 'fp1'), true)
+    assert.equal(await store.isApproved('/project/a', 'missing-fp', ''), false)
+    assert.equal((await store.read()).approvals.length, 1)
   } finally {
     await rm(root, { recursive: true, force: true })
   }
@@ -92,6 +128,53 @@ test('project MCP file validates entries independently and enforces revisions', 
     assert.ok(deleted.revision)
     const final = await readProjectFile(root, ctx)
     assert.equal(final.entries.some(e => e.name === 'new-one'), false)
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
+test('project MCP enable toggle preserves the raw entry and enforces revisions', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-toggle-'))
+  try {
+    const ctx = { get: () => undefined }
+    const entry = {
+      transport: 'stdio',
+      command: 'node',
+      args: ['server.mjs'],
+      env: { TOKEN: '${credential:SECRET}' },
+      enabled: true,
+      toolLoading: 'on-demand',
+    }
+    const added = await putProjectServer(root, ctx, 'toggle-me', entry)
+    const disabled = await setProjectServerEnabled(root, ctx, 'toggle-me', false, added.revision)
+    assert.equal(disabled.enabled, false)
+    assert.ok(disabled.revision)
+    const afterDisable = await readProjectFile(root, ctx)
+    const disabledEntry = afterDisable.entries.find(item => item.name === 'toggle-me')
+    assert.deepEqual(disabledEntry.raw, { ...entry, enabled: false })
+    assert.equal(disabledEntry.ok, true)
+
+    const enabled = await setProjectServerEnabled(root, ctx, 'toggle-me', true, disabled.revision)
+    assert.equal(enabled.enabled, true)
+    const afterEnable = JSON.parse(await readFile(projectMcpPath(root), 'utf8'))
+    assert.deepEqual(afterEnable.mcpServers['toggle-me'], entry)
+
+    await assert.rejects(
+      () => setProjectServerEnabled(root, ctx, 'toggle-me', false, disabled.revision),
+      error => error.code === 'REVISION_CONFLICT',
+    )
+    await assert.rejects(
+      () => setProjectServerEnabled(root, ctx, 'missing', false, enabled.revision),
+      error => error.code === 'NOT_FOUND',
+    )
+    await assert.rejects(
+      () => setProjectServerEnabled(root, ctx, 'toggle-me', 'no', enabled.revision),
+      error => error.code === 'INVALID_CONFIG',
+    )
+    await assert.rejects(
+      () => setProjectServerEnabled(root, ctx, 'toggle-me', false),
+      error => error.code === 'REVISION_CONFLICT',
+    )
   } finally {
     await rm(root, { recursive: true, force: true })
   }

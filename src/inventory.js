@@ -207,7 +207,7 @@ function skillsFromSnapshot(snapshot, {
   }).sort((a, b) => a.name.localeCompare(b.name))
 }
 
-async function promptItems(ctx, context) {
+async function promptItems(ctx, context, errors) {
   try {
     const assembly = await ctx.get('systemPrompt').assemble(context)
     const items = []
@@ -233,6 +233,7 @@ async function promptItems(ctx, context) {
     }
     return items.sort((a, b) => `${a.sourceKind}:${a.name}`.localeCompare(`${b.sourceKind}:${b.name}`))
   } catch (error) {
+    errors?.push(`系统提示读取失败：${errorMessage(error)}`)
     return []
   }
 }
@@ -301,18 +302,25 @@ export async function buildGlobalInventory(ctx, skillAccess) {
   // roots are still global. Never include project-sourced skills in this view.
   const skillCwd = path.join(os.tmpdir(), 'dsh-capability-inventory-no-project')
   const snapshots = []
-  try {
-    snapshots.push(await takeSkillSnapshot({ cwd: skillCwd }))
-  } catch {}
+  const errors = []
   let complete = true
+  try {
+    snapshots.push(await takeSkillSnapshot({ cwd: skillCwd, signal: AbortSignal.timeout(5000) }))
+  } catch (error) {
+    complete = false
+    errors.push(`全局技能清单读取失败：${errorMessage(error)}`)
+  }
   for (const agent of (() => {
     try { return ctx.get('agents')?.list?.() ?? [] } catch { return [] }
   })()) {
     try {
-      const snapshot = await takeSkillSnapshot({ cwd: skillCwd, scope: agent })
+      const snapshot = await takeSkillSnapshot({ cwd: skillCwd, scope: agent, signal: AbortSignal.timeout(5000) })
       snapshots.push(snapshot)
       if (snapshot?.complete === false) complete = false
-    } catch {}
+    } catch (error) {
+      complete = false
+      errors.push(`会话技能清单读取失败：${errorMessage(error)}`)
+    }
   }
   const winners = new Map()
   for (const snapshot of snapshots) {
@@ -329,11 +337,12 @@ export async function buildGlobalInventory(ctx, skillAccess) {
     { id: 'skills', items: globalSkills },
     { id: 'mcp', items: globalMcpItems(ctx, tools) },
     { id: 'agents', items: await globalAgentFiles() },
-    { id: 'other-prompt', items: await promptItems(ctx, {}) },
+    { id: 'other-prompt', items: await promptItems(ctx, {}, errors) },
   ]
   return {
     kind: 'global',
     generatedAt: new Date().toISOString(),
+    errors,
     groups,
   }
 }
@@ -390,8 +399,9 @@ async function agentsItems(events, cwd, root) {
   const { injected } = agentInstructionState(events)
   const items = []
   const seen = new Set()
+  const candidates = agentCandidatePaths(root, cwd)
   for (const record of injected.values()) {
-    const resolved = resolveDisplayedPath(record.path, root)
+    const resolved = resolveDisplayedPath(record.path, root, candidates)
     seen.add(normalizeForCompare(resolved))
     const enabled = existsSync(resolved)
     const disabled = !enabled && existsSync(disabledAgentPath(resolved))
@@ -408,7 +418,7 @@ async function agentsItems(events, cwd, root) {
     })
   }
   // Candidate files that exist now but are absent from the durable injection record.
-  for (const filePath of agentCandidatePaths(root, cwd)) {
+  for (const filePath of candidates) {
     if (seen.has(normalizeForCompare(filePath))) continue
     const enabled = existsSync(filePath)
     const disabled = !enabled && existsSync(disabledAgentPath(filePath))
@@ -560,6 +570,7 @@ export async function buildSessionInventory(ctx, manager, sessionId, skillAccess
   }
   const toolGroups = applyToolSettings(classifyTools(toolsForGroups, 'active'), disabledTools)
 
+  const errors = []
   let skillSnapshot = { skills: [], complete: true }
   if (agent) {
     try {
@@ -571,7 +582,10 @@ export async function buildSessionInventory(ctx, manager, sessionId, skillAccess
       const hostRef = ctx.get('workingDirectory')?.host?.(agent.session)
       if (hostRef?.cwd) workspace.host = hostRef.id
       skillSnapshot = skillAccess ? await skillAccess.rawSnapshot(workspace) : await ctx.get('skills').snapshot(workspace)
-    } catch {}
+    } catch (error) {
+      skillSnapshot = { skills: [], complete: false }
+      errors.push(`技能清单读取失败：${errorMessage(error)}`)
+    }
   }
   const globalDisabled = new Set(skillAccess ? await skillAccess.globalDisabled() : [])
   const projectSettings = skillAccess ? await skillAccess.projectSettings(root) : { disabled: [], error: '' }
@@ -648,7 +662,7 @@ export async function buildSessionInventory(ctx, manager, sessionId, skillAccess
     { id: 'agents', items: await agentsItems(log?.events, cwd, root) },
     {
       id: 'other-prompt',
-      items: agent ? await promptItems(ctx, { agent, session: agent.session, scope: agent }) : [],
+      items: agent ? await promptItems(ctx, { agent, session: agent.session, scope: agent }, errors) : [],
     },
     { id: 'other-runtime', items: runtimeItems(log?.events) },
   ]
@@ -660,6 +674,7 @@ export async function buildSessionInventory(ctx, manager, sessionId, skillAccess
     projectRoot: root,
     agentLive: Boolean(agent),
     skillSettingsError: projectSettings.error || '',
+    errors,
     groups,
     projectMcp,
   }

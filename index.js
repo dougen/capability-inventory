@@ -4,7 +4,6 @@ import { SkillAccess } from './src/skill-settings.js'
 import { GlobalMcpManager } from './src/global-mcp.js'
 import { buildGlobalInventory, buildSessionInventory, readGlobalInjection, readSessionInjection } from './src/inventory.js'
 import { agentCandidatePaths, globalAgentPaths, readAgentFile, saveAgentFile, setAgentEnabled } from './src/agents.js'
-import { publicConfigSummary } from './src/project-file.js'
 import { ToolAccess } from './src/tool-access.js'
 import { errorMessage, isSkillName, pluginConfigPath, projectRootFor } from './src/util.js'
 
@@ -208,12 +207,8 @@ export async function apply(ctx) {
             return sendJson(res, 200, { ok: true, data: copied })
           }
           if (method === 'GET' && action === 'summary' && rest.length === 3) {
-            const serverName = rest[2]
-            const project = manager.projectState(root)
-            const entry = project?.file.entries.find(e => e.name === serverName)
-            if (!entry) return fail(res, 404, 'NOT_FOUND', '该 server 不存在。')
-            const summary = publicConfigSummary(entry.raw)
-            return sendJson(res, 200, { ok: true, data: { name: serverName, summary } })
+            const data = await manager.approveSummary(root, rest[2])
+            return sendJson(res, 200, { ok: true, data })
           }
           if (method === 'GET' && action === 'edit' && rest.length === 3) {
             const data = await manager.rawEntryForEdit(root, rest[2]).catch(error => {
@@ -226,13 +221,19 @@ export async function apply(ctx) {
             const snapshot = await manager.putServer(root, rest[2], body.entry, body.expectedRevision)
             return sendJson(res, 200, { ok: true, data: snapshot })
           }
+          if (method === 'POST' && action === 'toggle' && rest.length === 3) {
+            const body = await readBody(req)
+            const data = await manager.setServerEnabled(root, rest[2], body?.enabled, body?.expectedRevision)
+            return sendJson(res, 200, { ok: true, data })
+          }
           if (method === 'DELETE' && action === 'servers' && rest.length === 3) {
             const body = await readBody(req)
             const snapshot = await manager.deleteServer(root, rest[2], body.expectedRevision ?? url.searchParams.get('revision') ?? undefined)
             return sendJson(res, 200, { ok: true, data: snapshot })
           }
           if (method === 'POST' && action === 'authorize' && rest.length === 3) {
-            const snapshot = await manager.approve(root, rest[2])
+            const body = await readBody(req)
+            const snapshot = await manager.approve(root, rest[2], body?.expectedRevision, body?.expectedFingerprint)
             return sendJson(res, 200, { ok: true, data: { snapshot } })
           }
           if (method === 'POST' && action === 'revoke' && rest.length === 3) {
@@ -243,7 +244,7 @@ export async function apply(ctx) {
       }
       return fail(res, 404, 'NOT_FOUND', '接口不存在。')
     } catch (error) {
-      const status = error?.status || (error?.code === 'REVISION_CONFLICT' ? 409 : error?.code === 'INVALID_CONFIG' ? 400 : 400)
+      const status = error?.status || (error?.code === 'REVISION_CONFLICT' ? 409 : error?.code === 'NOT_FOUND' ? 404 : error?.code === 'INVALID_CONFIG' ? 400 : 400)
       ctx.logger?.warn?.(`能力清单请求失败：${errorMessage(error)}`)
       return fail(res, status, error?.code || 'REQUEST_FAILED', errorMessage(error))
     }
