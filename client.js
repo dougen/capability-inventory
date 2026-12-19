@@ -24,7 +24,7 @@ window.__ModuleLoader__.load({
         currentProject: '当前项目',
         projectMcp: '项目 MCP', projectMcpSub: '配置保存在项目根的 .dsh/mcp.json；仅当前会话所属项目可编辑。',
         addServer: '添加 server', edit: '编辑', delete: '删除', authorize: '待授权 · 查看并授权', authorizeShort: '授权',
-        view: '查看', undo: '撤销', clear: '清空', agentsFileContent: 'AGENTS.md 内容', injectionContent: '注入内容',
+        view: '查看', undo: '撤销', clear: '清空', agentsFileContent: 'AGENTS.md 内容', injectionContent: '注入内容', wrapLines: '自动换行',
         clearConfirmTitle: '确认清空 AGENTS.md', clearConfirm: '清空后保存将写入空文件。是否继续？', clearConfirmAction: '确认清空',
         enableAgent: '开启 AGENTS.md', disableAgent: '关闭 AGENTS.md',
         enableTool: '开启工具', disableTool: '关闭工具',
@@ -86,7 +86,7 @@ window.__ModuleLoader__.load({
         currentProject: 'Current project',
         projectMcp: 'Project MCP', projectMcpSub: 'Stored at the project root in .dsh/mcp.json; editable only for the current session’s project.',
         addServer: 'Add server', edit: 'Edit', delete: 'Delete', authorize: 'Authorization required · Review and authorize', authorizeShort: 'Authorize',
-        view: 'View', undo: 'Undo', clear: 'Clear', agentsFileContent: 'AGENTS.md content', injectionContent: 'Injected content',
+        view: 'View', undo: 'Undo', clear: 'Clear', agentsFileContent: 'AGENTS.md content', injectionContent: 'Injected content', wrapLines: 'Wrap lines',
         clearConfirmTitle: 'Confirm clearing AGENTS.md', clearConfirm: 'The empty file is written after you save. Continue clearing?', clearConfirmAction: 'Clear',
         enableAgent: 'Enable AGENTS.md', disableAgent: 'Disable AGENTS.md',
         enableTool: 'Enable tool', disableTool: 'Disable tool',
@@ -716,7 +716,7 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function Dialog({ title, onClose, children, fixed = false, className = '' }) {
+    function Dialog({ title, onClose, children, fixed = false, className = '', closeOnBackdrop = true }) {
       const ref = useRef(null)
       useEffect(() => {
         const el = ref.current
@@ -728,7 +728,7 @@ window.__ModuleLoader__.load({
         className: `ci-dialog${fixed ? ' ci-dialog-fixed' : ''}${className ? ` ${className}` : ''}`,
         'aria-label': title,
         onCancel: event => { event.preventDefault(); onClose() },
-        onClick: event => { if (event.target === ref.current) onClose() },
+        onClick: closeOnBackdrop ? event => { if (event.target === ref.current) onClose() } : undefined,
       },
       h('div', { className: 'ci-dialog-head' },
         h('h2', null, title),
@@ -742,6 +742,7 @@ window.__ModuleLoader__.load({
       const [error, setError] = useState('')
       const [busy, setBusy] = useState(false)
       const [confirmingClear, setConfirmingClear] = useState(false)
+      const [wrap, setWrap] = useState(true)
       const aliveRef = useAliveRef()
       const loadUrl = readOnly
         ? readUrl
@@ -801,22 +802,31 @@ window.__ModuleLoader__.load({
         setValue('')
       }
       return h(React.Fragment, null,
-        h(Dialog, { title: item.name || 'AGENTS.md', onClose, fixed: true, className: 'ci-dialog-agents' },
+        h(Dialog, { title: item.name || 'AGENTS.md', onClose, fixed: true, className: 'ci-dialog-agents', closeOnBackdrop: false },
           h('div', { className: 'ci-agent-editor' },
-            h('p', { className: 'ci-agent-path', title: item.path || item.source || '' }, item.path || item.source || ''),
+            h('div', { className: 'ci-agent-meta' },
+              h('p', { className: 'ci-agent-path', title: item.path || item.source || '' }, item.path || item.source || ''),
+              h('label', { className: 'ci-agent-wrap-toggle' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: wrap,
+                  onChange: event => setWrap(event.target.checked),
+                }),
+                h('span', null, t.wrapLines))),
             loading ? h('p', { className: 'ci-agent-loading' }, t.loading) : null,
             original !== null
               ? readOnly
                 ? h('div', {
-                  className: 'ci-agent-content ci-agent-readonly',
+                  className: `ci-agent-content ci-agent-readonly${wrap ? ' ci-agent-wrap' : ''}`,
                   role: 'document',
                   'aria-label': t.injectionContent,
                   tabIndex: 0,
                 }, value)
                 : h('textarea', {
-                  className: 'ci-textarea ci-agent-content',
+                  className: `ci-textarea ci-agent-content${wrap ? ' ci-agent-wrap' : ''}`,
                   'aria-label': t.agentsFileContent,
                   spellCheck: false,
+                  wrap: wrap ? 'soft' : 'off',
                   value,
                   disabled: busy,
                   onChange: event => setValue(event.target.value),
@@ -1496,10 +1506,15 @@ window.__ModuleLoader__.load({
 .ci-dialog .ci-btn-small{height:28px;padding:0 10px;border-radius:var(--dsw-radius-sm,6px);font-size:12px}
 .ci-dialog .ci-btn-danger{color:var(--dsw-alias-state-error-primary);box-shadow:inset 0 0 0 .5px var(--dsw-alias-state-error-primary)}
 .ci-agent-editor{display:flex;flex-direction:column;flex:1 1 auto;min-height:0}
+.ci-agent-meta{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 8px}
 .ci-agent-path{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);margin:0 0 8px;overflow-wrap:anywhere;word-break:break-word}
+.ci-agent-meta .ci-agent-path{flex:1 1 auto;min-width:0;margin:0}
+.ci-agent-wrap-toggle{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none}
+.ci-agent-wrap-toggle input{margin:0;accent-color:var(--dsw-alias-brand-primary)}
 .ci-agent-loading{flex:1 1 auto;display:flex;align-items:center;justify-content:center;margin:0;font-size:13px;color:var(--dsw-alias-label-secondary)}
-.ci-agent-content{flex:1 1 auto;width:100%;min-height:160px;box-sizing:border-box;resize:none;white-space:pre;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-size:12px;line-height:1.55}
-.ci-agent-readonly{padding:5px 8px;margin:0;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.ci-agent-content{flex:1 1 auto;width:100%;min-height:160px;box-sizing:border-box;resize:none;overflow:auto;white-space:pre;font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace);font-size:12px;line-height:1.55}
+.ci-agent-content.ci-agent-wrap{white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.ci-agent-readonly{padding:5px 8px;margin:0;border:.5px solid var(--dsw-alias-border-l4);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-layer-1);color:var(--dsw-alias-label-primary);overflow:auto}
 .ci-agent-readonly:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .ci-agent-actions{display:flex;align-items:center;gap:8px;margin-top:12px;flex-shrink:0}
 .ci-agent-actions-spacer{flex:1 1 auto}

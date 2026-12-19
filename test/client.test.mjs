@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const instrumented = source.replace(
   '    return plugin',
-  '    return { plugin, testExports: { KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot } }',
+  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot } }',
 )
 assert.notEqual(instrumented, source)
 
@@ -146,7 +146,7 @@ function loadTestExports() {
 }
 
 const {
-  KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot,
+  Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot,
 } = loadTestExports()
 const labels = new Proxy({}, { get: (_target, property) => String(property) })
 
@@ -440,6 +440,119 @@ test('AgentsDialog readOnly mode displays injected content without edit or clear
       }
     } finally {
       view.unmount()
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('Dialog closes on backdrop clicks unless closeOnBackdrop is false', () => {
+  let closed = 0
+  const dismissible = createRuntime(Dialog, { title: 'Title', onClose() { closed += 1 } })
+  try {
+    const dialog = dismissible.tree
+    assert.equal(dialog.type, 'dialog')
+    assert.equal(typeof dialog.props.onClick, 'function')
+    dialog.props.onClick({ target: {} })
+    assert.equal(closed, 0)
+    dialog.props.onCancel({ preventDefault() {} })
+    assert.equal(closed, 1)
+  } finally {
+    dismissible.unmount()
+  }
+  const persistent = createRuntime(Dialog, { title: 'Title', onClose() { closed += 1 }, closeOnBackdrop: false })
+  try {
+    const dialog = persistent.tree
+    assert.equal(dialog.type, 'dialog')
+    assert.equal(dialog.props.onClick, undefined)
+    dialog.props.onCancel({ preventDefault() {} })
+    assert.equal(closed, 2)
+  } finally {
+    persistent.unmount()
+  }
+})
+
+test('AgentsDialog keeps its editable and readOnly content open on backdrop clicks', async () => {
+  const previousFetch = globalThis.fetch
+  globalThis.fetch = async () => okResponse({ content: 'content text' })
+  try {
+    const modes = [
+      { basePath: '/agents', item: { name: 'AGENTS.md', path: '/project/AGENTS.md' } },
+      {
+        item: { name: 'app:web-surface', path: 'system prompt section' },
+        readOnly: true,
+        readUrl: '/global/injection?sourceKind=system-prompt&name=app%3Aweb-surface',
+      },
+    ]
+    for (const mode of modes) {
+      let closed = 0
+      const view = createRuntime(AgentsDialog, { ...mode, t: labels, onClose() { closed += 1 } })
+      try {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        const dialog = find(view.tree, node => node.type === Dialog)
+        assert.ok(dialog)
+        const dialogView = createRuntime(Dialog, dialog.props)
+        try {
+          assert.equal(dialogView.tree.props.onClick, undefined)
+          dialogView.tree.props.onCancel({ preventDefault() {} })
+          assert.equal(closed, 1)
+        } finally {
+          dialogView.unmount()
+        }
+      } finally {
+        view.unmount()
+      }
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('AgentsDialog toggles line wrapping for editable and readOnly content', async () => {
+  const previousFetch = globalThis.fetch
+  globalThis.fetch = async () => okResponse({ content: 'a long single line of content' })
+  try {
+    const modes = [
+      {
+        editable: true,
+        props: { basePath: '/agents', item: { name: 'AGENTS.md', path: '/project/AGENTS.md' } },
+        content: node => node.type === 'textarea',
+      },
+      {
+        editable: false,
+        props: {
+          item: { name: 'app:web-surface', path: 'system prompt section' },
+          readOnly: true,
+          readUrl: '/global/injection?sourceKind=system-prompt&name=app%3Aweb-surface',
+        },
+        content: node => node.type === 'div' && String(node.props.className).includes('ci-agent-readonly'),
+      },
+    ]
+    for (const mode of modes) {
+      const view = createRuntime(AgentsDialog, { ...mode.props, t: labels, onClose() {} })
+      try {
+        await new Promise(resolve => setTimeout(resolve, 0))
+        const toggleLabel = () => find(view.tree, node => node.type === 'label' && node.props.className === 'ci-agent-wrap-toggle')
+        const checkbox = () => find(toggleLabel(), node => node.type === 'input' && node.props.type === 'checkbox')
+        const content = () => find(view.tree, mode.content)
+        assert.ok(toggleLabel())
+        assert.ok(find(toggleLabel(), node => node.type === 'span' && node.children.includes('wrapLines')))
+        assert.equal(checkbox().props.checked, true)
+        assert.match(content().props.className, /ci-agent-wrap/)
+        if (mode.editable) assert.equal(content().props.wrap, 'soft')
+
+        checkbox().props.onChange({ target: { checked: false } })
+        assert.equal(checkbox().props.checked, false)
+        assert.doesNotMatch(content().props.className, /ci-agent-wrap/)
+        if (mode.editable) assert.equal(content().props.wrap, 'off')
+
+        checkbox().props.onChange({ target: { checked: true } })
+        assert.equal(checkbox().props.checked, true)
+        assert.match(content().props.className, /ci-agent-wrap/)
+        if (mode.editable) assert.equal(content().props.wrap, 'soft')
+      } finally {
+        view.unmount()
+      }
     }
   } finally {
     globalThis.fetch = previousFetch

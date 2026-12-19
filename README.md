@@ -1,71 +1,58 @@
-# Capability inventory
+<sub>English | [简体中文](README.zh.md)</sub>
 
-Capability inventory is a Web plugin that shows what DSH automatically injects into model context, with skill switches at global and project scope and MCP management for both scopes. Project-level MCP servers are defined, authorized, connected and isolated per project by the plugin.
+<img src="icon.svg" width="72" align="right" alt="Capability inventory icon">
 
-## Where to find it
+# Capability Inventory
 
-- **Capability inventory** in the left navigation, below **Plugins** and above **Automated tasks**, opens the **Global capability inventory**. It shows tools registered on the host (split into DSH built-in tools and plugin tools), global skills, global MCP servers, user-global `AGENTS.md` sources, and other system-prompt contributions that can be determined without a session.
-- **Capability inventory** in a session’s View tabs, after **Trajectory**, opens the **Session capability inventory**. It follows that session’s working directory, project root and Agent instance, and reflects the session log for injected instructions and runtime reminders.
+Capability Inventory is a web plugin for DeepSeek Harness (DSH). It shows what DSH gives the model—tools, skills, MCP servers, `AGENTS.md` instructions, and system prompts—so you can see what is active and where it comes from. You can also turn tools and skills off and manage MCP servers.
 
-Every inventory row has only a name, an effective status and a source category/path; list responses never include descriptions, tool schemas, skill bodies, instruction text or prompt text. Cards under **Other injections** offer a **View** button that loads the item’s current injected text on demand into a read-only dialog, with no edit, undo, save or clear actions.
+## Requirements
 
-## Skill switches
+- **Plugin version**: 1.0.0.
+- **DSH version**: 0.3.0-rc.4. This release is built and verified against that version; earlier versions are not supported.
+- **Runtime**: the DSH Web interface. The plugin runs inside DSH and needs no separate service or database. It uses the Node.js runtime required by DSH (0.3.0-rc.4 requires Node.js 24.22.3 or later in the 24.x line, or 26.13.1 and later). Verified on Windows with Node.js 26.14.0.
+- **Project MCP**: local commands must be runnable on this machine, and HTTP addresses must be reachable from it.
 
-The Skills tab is split into Global and Project sub-tabs, and every skill card has a switch in its top-right corner. Turning a skill off hides it from the model without deleting its definition; the card stays in the inventory with the Disabled status.
+## Features
 
-- All plugin settings live in the active profile's `data/capability-inventory/config.json`.
-- Global switches live in its `disabledSkills` array and apply to every project in that profile.
-- Project switches live in its `projectDisabledSkills` map, keyed by project root, and affect only project-sourced skills inside that project.
-- A disabled skill is omitted from the model-facing catalog, cannot be loaded through the `skill` tool, and cannot be invoked by `/<name>`. Changes take effect on subsequent model steps.
-- Disabling a name globally applies in every project; a project-sourced skill disabled that way shows its project switch locked off.
+### View capability inventories
 
-## Global MCP
+Open **Capability inventory** in the left sidebar for the global inventory. It lists DSH built-in tools, plugin tools, global skills, global MCP servers, user-level `AGENTS.md` files, and other system prompt content. Open the **Capability inventory** tab in a session for the session inventory. It follows that session's working directory, project root, and agent, and shows the tools, skills, MCP servers, instructions, and runtime reminders in effect.
 
-The Global sub-tab under MCP supports adding, editing, enabling, disabling and deleting global MCP servers, using the same form, dialog and card components as project MCP.
+Cards show only the name, status, and source. System prompt sections, dynamic contexts, runtime reminders, and similar content are not loaded with the list. Click **View** to read them in a read-only dialog.
 
-- **Add server**: enter a name, transport (`stdio` or `streamable-http`), command or URL, arguments, environment, headers, timeouts and tool loading; the Advanced tab edits the raw JSON directly.
-- **Enable / disable**: toggles the native entry’s `enabled` flag; DSH’s mcp-manager handles connecting, disconnecting and reconnecting.
-- **Edit / delete**: updates native entries or removes entries defined in this profile, checking concurrent changes through the Settings revision.
-- Entries inherited from a host composition layer can be edited or disabled. Settings overrides cannot remove lower-layer entries, so their cards are marked inherited and cannot be deleted here.
-- Global definitions are written through DSH’s native `mcp-manager` Settings into the profile’s `cordis.patch.yml`; DSH owns connection, reconnection and OAuth. The plugin keeps no separate copy of global configuration.
+### Turn tools and skills on or off
 
-## Project MCP
+Each tool card has a global switch. When off, the tool is removed from later model requests and calls to it are rejected. The card stays visible as Disabled.
 
-Add project MCP servers from the session inventory. Definitions live in the current project root at `.dsh/mcp.json`:
+Skills have Global and Project sections. Turning a skill off hides it from the model without deleting its definition. Global switches apply to every project; project switches affect only project-level skills in that project. A disabled skill is left out of later skill catalogs, cannot be loaded with the `skill` tool, and cannot be called with `/<name>`. If a skill with the same name is disabled globally, its project switch appears locked off.
 
-```json
-{
-  "mcpServers": {
-    "local-tools": {
-      "transport": "stdio",
-      "command": "node",
-      "args": ["tools/server.mjs"],
-      "enabled": true
-    }
-  }
-}
-```
+### Manage global MCP
 
-The project root is the nearest ancestor containing `.git`, or the working directory when none exists. `stdio` and `streamable-http` are supported, including `${credential:REF}` templates in transport strings. A server must be authorized for its exact configuration fingerprint. Saving from the plugin UI authorizes the configuration it wrote; changes made outside the UI require authorization again. Authorizations are stored only in the active profile’s `data/capability-inventory/config.json`.
+Global MCP servers apply to every session. You can add, edit, enable, disable, and delete servers. Enter a name, a local command or HTTP address, arguments, environment variables, headers, timeouts, and a tool loading mode, or edit the JSON directly.
 
-Project entries override a global MCP server with the same name for sessions inside that project. Disabling, leaving unauthorized or failing never falls back to the global server silently. Removing the project entry restores the global server. One trusted configuration is shared by all sessions in that project, and its tools and instructions are published only to Agents whose working directory belongs to the project.
+DSH handles connecting, reconnecting, and account authorization. Inherited entries from a higher configuration layer can be edited or disabled here, but not deleted.
 
-The project MCP header’s **Copy from existing MCP** action lists the project-level MCP servers configured in other projects and copies the chosen one into the current project. The configuration is written to the current project’s `.dsh/mcp.json` and authorized automatically. A source is unavailable when the current project already has a server with the same name or when the source configuration is invalid; existing configurations are never overwritten, and other projects stay unchanged.
+### Manage project MCP
 
-An invalid project server shows only the “Invalid configuration” status on its card; the detailed validation error appears inside its edit dialog.
+Use the session capability inventory to manage MCP servers that belong to the current project. Definitions are stored in `.dsh/mcp.json` at the project root—the nearest parent of the working directory that contains `.git`, or the working directory itself if there is none.
 
-## Scope and limits
+- Local commands (`stdio`) and HTTP addresses (`streamable-http`) are supported. Environment variables, arguments, and headers can reference credentials already saved in DSH.
+- Every configuration must be approved. Saving in the plugin authorizes the configuration just written. If the file is changed outside the plugin, approve it again.
+- A project server with the same name as a global server overrides the global one. Disabled, unapproved, or failing servers never fall back to the global server automatically. Deleting the project server restores the global one. Sessions in the same project share one approved connection, and its tools and instructions are exposed only to sessions that belong to that project.
+- **Copy from existing MCP** copies a project-level server configured in another project. It is unavailable if the current project already has that name or the source is invalid. Copying writes and approves the server in the current project and leaves other projects unchanged.
+- Project MCP does not support OAuth sign-in yet; use headers or credential references. An invalid server shows **Invalid configuration** on its card; open **Edit** for details.
 
-- Skills: the registry exposes winning candidates. Shadowed or invalid skills dropped by a provider are not listed. The session page reflects the current model-facing skill policy.
-- Skill switches filter later catalogs, loads and direct invocations; catalogs already in session history and bodies already loaded are not rewritten.
-- Tools: built-in versus plugin attribution is name-based; the registry does not expose the owning plugin package. MCP tools are listed under their MCP server.
-- Tool cards have a global switch. Turning a tool off removes it from later model requests’ tool declarations and denies calls, while the card stays listed as Disabled. The reserved `run_code` entry cannot be hidden by a restriction and is blocked by an execution guard instead.
-- On-demand MCP tools are listed when known; the plugin does not start temporary probes just to enumerate names.
-- `AGENTS.md`: the session page uses durable injection records and marks disk changes, but DSH remains responsible for when it refreshes instructions. Already-injected history is never rewritten. AGENTS.md cards can be switched on/off and opened in a dialog to view, edit, undo, save or clear; switching off renames the file to `*.capinv-disabled`, switching on restores the original name, clearing asks for confirmation, and saving writes the empty file.
-- Other injections: system prompt sections and runtime contexts are read from the current prompt assembly; runtime reminders show every injected message of that source kind from the session log in a read-only view.
-- Project MCP does not support OAuth yet; use headers or credential templates. Changing a project MCP tool set affects later model requests, not old tool results.
-- Global MCP is owned by DSH’s native mcp-manager; its OAuth status is display-only here, and the inventory never displays content.
+### Manage AGENTS.md and other injections
 
-## Configuration
+`AGENTS.md` cards can be turned on or off and opened in a dialog to view, edit, undo, save, or clear the file. Turning a file off renames it to `*.capinv-disabled`; turning it on restores the original name. The content is kept. Clearing asks for confirmation, and saving writes the file. Instructions already recorded in a session are not rewritten; DSH decides when to reload the file for later use.
 
-The active profile's `data/capability-inventory/config.json` stores project MCP approvals, globally disabled skills, project-disabled skills, and globally disabled tools; the project root's `.dsh/mcp.json` stores project MCP definitions. Global MCP definitions are written by the plugin through DSH’s Settings API into `mcp-manager.servers` in the profile’s `cordis.patch.yml`. Removing the plugin stops project connections and switch filtering while leaving project files untouched.
+**Other injections** is read-only. It shows current system prompt sections, dynamic contexts, and runtime reminders. System prompt sections and dynamic contexts are read from what is currently in effect. Runtime reminders show every injected message of each source type in the session log.
+
+## Where data is stored
+
+- `data/capability-inventory/config.json` under the current DSH configuration: tool and skill switches, and project MCP approvals.
+- `.dsh/mcp.json` at the project root: project MCP definitions.
+- Global MCP servers are written through DSH settings to `cordis.patch.yml` in the current configuration and managed by DSH.
+
+After the plugin is removed, tool and skill filtering stops and project MCP connections close; the project's `.dsh/mcp.json` is kept.
