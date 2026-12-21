@@ -1,24 +1,46 @@
 <sub>English | [简体中文](README.zh.md)</sub>
 
-<img src="icon.svg" width="72" align="right" alt="Capability inventory icon">
+<p align="center">
+  <img src="icon.svg" width="72" alt="Capability inventory icon">
+</p>
 
-# Capability Inventory
+<h1 align="center">Capability Inventory</h1>
 
 Capability Inventory is a web plugin for DeepSeek Harness (DSH). It shows what DSH gives the model—tools, skills, MCP servers, `AGENTS.md` instructions, and system prompts—so you can see what is active and where it comes from. You can also turn tools and skills off and manage MCP servers.
+
+## Installation
+
+The plugin is installed from GitHub. After installing it, reload or restart DSH and open **Capability inventory** in the sidebar.
+
+### From the DSH Web interface
+
+1. Open the **Plugins** page.
+2. Click **Add plugin**.
+3. Enter the Git address `https://github.com/dougen/capability-inventory`.
+4. Click **Install**, then **Enable now**.
+5. Reload or restart DSH if prompted.
+
+### From the command line
+
+```powershell
+dsh plugin --profile web add https://github.com/dougen/capability-inventory
+```
+
+Replace `web` with your target profile name if it differs. Restart DSH Web after installation.
 
 ## Interface preview
 
 **Global capability inventory**: browse skills, MCP servers, `AGENTS.md` files, tools, and other injections by category. Each card shows its status and switch.
 
-![Global capability inventory](docs/screenshots/inventory.png)
+<img src="docs/screenshots/inventory.png" width="720" alt="Global capability inventory">
 
 **Other injections**: read-only cards for system prompt sections and dynamic contexts, each with a **View** button.
 
-![Other injections](docs/screenshots/injections.png)
+<img src="docs/screenshots/injections.png" width="720" alt="Other injections">
 
 **Global MCP**: add a global MCP server through the form, including transport, tool loading mode, and timeouts.
 
-![Add a global MCP server](docs/screenshots/mcp-server-dialog.png)
+<img src="docs/screenshots/mcp-server-dialog.png" width="420" alt="Add a global MCP server">
 
 ## Requirements
 

@@ -1,24 +1,46 @@
 <sub>[English](README.md) | 简体中文</sub>
 
-<img src="icon.svg" width="72" align="right" alt="能力清单图标">
+<p align="center">
+  <img src="icon.svg" width="72" alt="能力清单图标">
+</p>
 
-# 能力清单
+<h1 align="center">能力清单</h1>
 
 能力清单是 DeepSeek Harness（DSH）的 Web 插件，用来查看 DSH 交给模型的内容：工具、Skill、MCP 服务、`AGENTS.md` 指令和系统提示。你可以看到哪些能力正在生效、来自哪里，也可以关闭不需要的工具或 Skill，并管理 MCP 服务。
+
+## 安装
+
+插件从 GitHub 安装。安装完成后，重载或重启 DSH，然后在左侧导航打开 **能力清单**。
+
+### 通过 DSH Web 界面安装
+
+1. 打开 **插件** 页面。
+2. 点击 **添加插件**。
+3. 输入 Git 地址 `https://github.com/dougen/capability-inventory`。
+4. 点击 **安装**，完成后点击 **立即启用**。
+5. 按界面提示重载或重启 DSH。
+
+### 通过命令行安装
+
+```powershell
+dsh plugin --profile web add https://github.com/dougen/capability-inventory
+```
+
+如果使用其他 profile，请把 `web` 替换为实际的 profile 名称。安装完成后重启 DSH Web。
 
 ## 界面展示
 
 **全局能力清单**：按分类查看 Skill、MCP、`AGENTS.md`、工具和其他注入，卡片上显示状态和开关。
 
-![全局能力清单](docs/screenshots/inventory.png)
+<img src="docs/screenshots/inventory.png" width="720" alt="全局能力清单">
 
 **其他注入**：以只读卡片展示系统提示段落和动态上下文，点击“查看”阅读内容。
 
-![其他注入](docs/screenshots/injections.png)
+<img src="docs/screenshots/injections.png" width="720" alt="其他注入">
 
 **全局 MCP**：通过表单添加全局 MCP 服务，可设置传输方式、工具加载方式和超时。
 
-![添加全局 MCP 服务](docs/screenshots/mcp-server-dialog.png)
+<img src="docs/screenshots/mcp-server-dialog.png" width="420" alt="添加全局 MCP 服务">
 
 ## 运行要求
 
