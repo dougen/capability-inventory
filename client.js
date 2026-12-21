@@ -25,6 +25,9 @@ window.__ModuleLoader__.load({
         projectMcp: '项目 MCP', projectMcpSub: '配置保存在项目根的 .dsh/mcp.json；仅当前会话所属项目可编辑。',
         addServer: '添加 server', edit: '编辑', delete: '删除', authorize: '待授权 · 查看并授权', authorizeShort: '授权',
         view: '查看', undo: '撤销', clear: '清空', agentsFileContent: 'AGENTS.md 内容', injectionContent: '注入内容', wrapLines: '自动换行',
+        skillViewTitle: '查看 Skill', skillContentLabel: 'Skill 提示词内容', skillContentEmpty: '这个 Skill 没有可显示的正文内容。',
+        skillViewUnavailable: '无法读取该 Skill 的内容，请刷新后重试。', skillDynamicBadge: '动态生成，无独立 SKILL.md',
+        skillRemoteBadge: '远端主机 Skill，仅显示提供者正文',
         clearConfirmTitle: '确认清空 AGENTS.md', clearConfirm: '清空后保存将写入空文件。是否继续？', clearConfirmAction: '确认清空',
         enableAgent: '开启 AGENTS.md', disableAgent: '关闭 AGENTS.md',
         enableTool: '开启工具', disableTool: '关闭工具',
@@ -87,6 +90,9 @@ window.__ModuleLoader__.load({
         projectMcp: 'Project MCP', projectMcpSub: 'Stored at the project root in .dsh/mcp.json; editable only for the current session’s project.',
         addServer: 'Add server', edit: 'Edit', delete: 'Delete', authorize: 'Authorization required · Review and authorize', authorizeShort: 'Authorize',
         view: 'View', undo: 'Undo', clear: 'Clear', agentsFileContent: 'AGENTS.md content', injectionContent: 'Injected content', wrapLines: 'Wrap lines',
+        skillViewTitle: 'View skill', skillContentLabel: 'Skill prompt content', skillContentEmpty: 'This skill has no body content to display.',
+        skillViewUnavailable: 'Unable to read this skill’s content. Refresh and try again.', skillDynamicBadge: 'Dynamic, no standalone SKILL.md',
+        skillRemoteBadge: 'Remote-host skill, provider body only',
         clearConfirmTitle: 'Confirm clearing AGENTS.md', clearConfirm: 'The empty file is written after you save. Continue clearing?', clearConfirmAction: 'Clear',
         enableAgent: 'Enable AGENTS.md', disableAgent: 'Disable AGENTS.md',
         enableTool: 'Enable tool', disableTool: 'Disable tool',
@@ -417,7 +423,7 @@ window.__ModuleLoader__.load({
           : null)
     }
 
-    function cardsFor(items, kind, t, onToggleSkill, onToggleTool, onViewInjection) {
+    function cardsFor(items, kind, t, onToggleSkill, onToggleTool, onView) {
       if (!items.length) return h('p', { className: 'ci-empty' }, t.empty)
       return h('ul', { className: 'ci-card-grid' }, items.map((item, index) => kind === 'mcp'
         ? h(McpCard, { key: `${item.sourceKind}-${item.name}-${index}`, item, t })
@@ -427,7 +433,7 @@ window.__ModuleLoader__.load({
           t,
           onToggleSkill,
           onToggleTool,
-          onView: kind === 'other' ? onViewInjection : undefined,
+          onView: kind === 'other' || kind === 'skills' ? onView : undefined,
         })))
     }
 
@@ -447,7 +453,7 @@ window.__ModuleLoader__.load({
       if (id) selectId(id)
     }
 
-    function GroupSwitch({ groups, t, scope, label, query = '', onToggleSkill, onToggleTool, onViewInjection }) {
+    function GroupSwitch({ groups, t, scope, label, query = '', onToggleSkill, onToggleTool, onViewInjection, onViewSkill }) {
       const [active, setActive] = useState(null)
       const current = groups.find(group => group.id === active) || groups[0]
       if (!current) return null
@@ -469,6 +475,7 @@ window.__ModuleLoader__.load({
       }
       const visible = visibleFor(current)
       const hasSubHeader = multiple || Boolean(current.note)
+      const onView = current.kind === 'skills' ? onViewSkill : current.kind === 'other' ? onViewInjection : undefined
       return h('div', { className: 'ci-subswitch' },
         hasSubHeader
           ? h('div', { className: 'ci-subtab-row' },
@@ -499,7 +506,7 @@ window.__ModuleLoader__.load({
         },
         current.custom
           ? current.render(query)
-          : (visible.length ? cardsFor(visible, current.kind, t, onToggleSkill, onToggleTool, onViewInjection) : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty))))
+          : (visible.length ? cardsFor(visible, current.kind, t, onToggleSkill, onToggleTool, onView) : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty))))
     }
 
     function InventoryTabs({ snapshot, t, renderGlobalMcp, renderProject, onToggleSkill, onToggleTool, onRefresh, agentsBasePath }) {
@@ -510,6 +517,7 @@ window.__ModuleLoader__.load({
       const [actionError, setActionError] = useState('')
       const [agentItem, setAgentItem] = useState(null)
       const [injectionItem, setInjectionItem] = useState(null)
+      const [skillItem, setSkillItem] = useState(null)
       const toolsNote = snapshot.kind === 'global' ? t.toolsNote : undefined
       const otherBasePath = snapshot.kind === 'global'
         ? '/global'
@@ -549,7 +557,10 @@ window.__ModuleLoader__.load({
         }
         groups.push({
           id: 'skills', title: t.skillsGroup, count: allSkills.length,
-          content: () => h(GroupSwitch, { key: 'skills', scope: 'skills', label: t.skillsGroup, t, query, onToggleSkill: toggleSkill, groups: skillGroups }),
+          content: () => h(GroupSwitch, {
+            key: 'skills', scope: 'skills', label: t.skillsGroup, t, query,
+            onToggleSkill: toggleSkill, onViewSkill: setSkillItem, groups: skillGroups,
+          }),
         })
       }
       if (byId.has('mcp')) {
@@ -713,6 +724,9 @@ window.__ModuleLoader__.load({
             readUrl: injectionItem.readUrl,
             onClose: () => setInjectionItem(null),
           })
+          : null,
+        skillItem
+          ? h(SkillDialog, { item: skillItem, t, onClose: () => setSkillItem(null) })
           : null)
     }
 
@@ -852,6 +866,68 @@ window.__ModuleLoader__.load({
               h('button', { type: 'button', className: 'ci-btn', onClick: () => setConfirmingClear(false) }, t.cancel),
               h('button', { type: 'button', className: 'ci-btn ci-btn-danger', onClick: clearConfirmed }, t.clearConfirmAction)))
           : null)
+    }
+
+    function SkillDialog({ item, t, onClose }) {
+      const [result, setResult] = useState(null)
+      const [error, setError] = useState('')
+      const [wrap, setWrap] = useState(true)
+      const viewId = item?.viewId
+      useEffect(() => {
+        let alive = true
+        setResult(null)
+        setError('')
+        if (!viewId) {
+          setError(t.skillViewUnavailable)
+          return undefined
+        }
+        api(`/skills/content?id=${encodeURIComponent(viewId)}`)
+          .then(data => { if (alive) setResult(data) })
+          .catch(err => { if (alive) setError(err instanceof Error ? err.message : String(err)) })
+        return () => { alive = false }
+      }, [viewId])
+      const loading = result === null && !error
+      const kind = result?.kind || item?.viewKind || 'dynamic'
+      const providerBadge = kind === 'dynamic' ? t.skillDynamicBadge : kind === 'remote' ? t.skillRemoteBadge : ''
+      const sourceText = result
+        ? (kind === 'dynamic' ? (result.source || result.provider || '') : (result.path || result.source || ''))
+        : (item?.source || '')
+      const content = typeof result?.content === 'string' ? result.content : ''
+      return h(Dialog, {
+        title: `${t.skillViewTitle}：${item.name}`,
+        onClose,
+        fixed: true,
+        className: 'ci-dialog-agents ci-dialog-skill',
+        closeOnBackdrop: false,
+      },
+      h('div', { className: 'ci-agent-editor' },
+        h('div', { className: 'ci-agent-meta' },
+          h('div', { className: 'ci-skill-origin' },
+            providerBadge
+              ? h('span', { className: 'ci-badge ci-warn' },
+                h('span', { className: 'ci-dot', 'aria-hidden': true }), providerBadge)
+              : null,
+            h('p', { className: 'ci-agent-path', title: sourceText }, sourceText)),
+          h('label', { className: 'ci-agent-wrap-toggle' },
+            h('input', {
+              type: 'checkbox',
+              checked: wrap,
+              onChange: event => setWrap(event.target.checked),
+            }),
+            h('span', null, t.wrapLines))),
+        loading ? h('p', { className: 'ci-agent-loading' }, t.loading) : null,
+        result !== null && content === ''
+          ? h('p', { className: 'ci-empty ci-skill-empty' }, t.skillContentEmpty)
+          : null,
+        result !== null && content !== ''
+          ? h('div', {
+            className: `ci-agent-content ci-agent-readonly${wrap ? ' ci-agent-wrap' : ''}`,
+            role: 'document',
+            'aria-label': t.skillContentLabel,
+            tabIndex: 0,
+          }, content)
+          : null,
+        error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null))
     }
 
     function AuthDialog({ sessionId, name, t, onClose, onDone }) {
@@ -1509,6 +1585,10 @@ window.__ModuleLoader__.load({
 .ci-agent-meta{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin:0 0 8px}
 .ci-agent-path{font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);margin:0 0 8px;overflow-wrap:anywhere;word-break:break-word}
 .ci-agent-meta .ci-agent-path{flex:1 1 auto;min-width:0;margin:0}
+.ci-skill-origin{display:flex;align-items:center;flex-wrap:wrap;gap:6px;min-width:0;flex:1 1 auto}
+.ci-skill-origin .ci-agent-path{flex:1 1 auto}
+.ci-skill-origin .ci-badge{flex:none;background:var(--dsw-alias-bg-layer-1);border:.5px solid var(--dsw-alias-border-l2);font-size:11px;padding:1px 7px}
+.ci-skill-empty{flex:1 1 auto;display:flex;align-items:center;justify-content:center;margin:0}
 .ci-agent-wrap-toggle{display:inline-flex;align-items:center;gap:5px;flex:none;font-size:11px;line-height:16px;color:var(--dsw-alias-label-secondary);cursor:pointer;user-select:none}
 .ci-agent-wrap-toggle input{margin:0;accent-color:var(--dsw-alias-brand-primary)}
 .ci-agent-loading{flex:1 1 auto;display:flex;align-items:center;justify-content:center;margin:0;font-size:13px;color:var(--dsw-alias-label-secondary)}

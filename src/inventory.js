@@ -4,6 +4,7 @@ import path from 'node:path'
 import { agentCandidatePaths, disabledAgentPath, globalAgentsRoots } from './agents.js'
 import { BUILTIN_TOOLS } from './builtin-tools.js'
 import { publicToolName } from './project-manager.js'
+import { skillViewKind } from './skill-content.js'
 import {
   errorMessage,
   isInside,
@@ -177,6 +178,8 @@ function skillsFromSnapshot(snapshot, {
   modelSurfaceAvailable = true,
   globalDisabled = new Set(),
   projectDisabled = new Set(),
+  viewStore,
+  viewFor,
 } = {}) {
   return [...(snapshot?.skills ?? [])].map(skill => {
     const modelInvocable = skill.invocation?.modelInvocable !== false
@@ -194,7 +197,7 @@ function skillsFromSnapshot(snapshot, {
     if (disabled) status = 'disabled'
     else if (!modelInvocable) status = 'user-only'
     else if (!modelSurfaceAvailable) status = 'not-injected'
-    return {
+    const item = {
       name: skill.name,
       status,
       statusDetail: disabled ? '' : (snapshot?.complete === false ? 'incomplete' : ''),
@@ -204,6 +207,18 @@ function skillsFromSnapshot(snapshot, {
       globallyDisabled,
       toggleScope: project ? 'project' : 'global',
     }
+    const origin = viewFor?.(skill)
+    if (!viewStore || !origin) return item
+    const kind = skillViewKind(skill)
+    const viewId = viewStore.register(origin.key, skill.name, {
+      name: skill.name,
+      kind,
+      path: kind === 'file' || kind === 'remote' ? skill.path : '',
+      provider,
+      source,
+      lookup: origin.lookup,
+    })
+    return { ...item, viewId, viewKind: kind }
   }).sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -286,7 +301,7 @@ function globalMcpItems(ctx, allTools) {
   return items.sort((a, b) => a.name.localeCompare(b.name))
 }
 
-export async function buildGlobalInventory(ctx, skillAccess) {
+export async function buildGlobalInventory(ctx, skillAccess, viewStore) {
   const tools = await registeredTools(ctx)
   const disabledTools = await disabledToolNames(skillAccess)
   const listedTools = [...tools]
@@ -304,8 +319,12 @@ export async function buildGlobalInventory(ctx, skillAccess) {
   const snapshots = []
   const errors = []
   let complete = true
+  const baseOrigin = { key: 'global', lookup: { cwd: skillCwd } }
   try {
-    snapshots.push(await takeSkillSnapshot({ cwd: skillCwd, signal: AbortSignal.timeout(5000) }))
+    snapshots.push({
+      snapshot: await takeSkillSnapshot({ ...baseOrigin.lookup, signal: AbortSignal.timeout(5000) }),
+      origin: baseOrigin,
+    })
   } catch (error) {
     complete = false
     errors.push(`全局技能清单读取失败：${errorMessage(error)}`)
@@ -313,9 +332,10 @@ export async function buildGlobalInventory(ctx, skillAccess) {
   for (const agent of (() => {
     try { return ctx.get('agents')?.list?.() ?? [] } catch { return [] }
   })()) {
+    const origin = { key: agent, lookup: { cwd: skillCwd, scope: agent } }
     try {
-      const snapshot = await takeSkillSnapshot({ cwd: skillCwd, scope: agent, signal: AbortSignal.timeout(5000) })
-      snapshots.push(snapshot)
+      const snapshot = await takeSkillSnapshot({ ...origin.lookup, signal: AbortSignal.timeout(5000) })
+      snapshots.push({ snapshot, origin })
       if (snapshot?.complete === false) complete = false
     } catch (error) {
       complete = false
@@ -323,14 +343,18 @@ export async function buildGlobalInventory(ctx, skillAccess) {
     }
   }
   const winners = new Map()
-  for (const snapshot of snapshots) {
+  for (const { snapshot, origin } of snapshots) {
     if (snapshot?.complete === false) complete = false
     for (const skill of snapshot?.skills ?? []) {
       if (String(skill.source ?? '').startsWith('project')) continue
-      if (!winners.has(skill.name)) winners.set(skill.name, skill)
+      if (!winners.has(skill.name)) winners.set(skill.name, { skill, origin })
     }
   }
-  const globalSkills = skillsFromSnapshot({ skills: [...winners.values()], complete }, { globalDisabled })
+  const globalSkills = skillsFromSnapshot({ skills: [...winners.values()].map(winner => winner.skill), complete }, {
+    globalDisabled,
+    viewStore,
+    viewFor: skill => winners.get(skill.name)?.origin,
+  })
   const groups = [
     { id: 'tools-builtin', items: grouped.builtin },
     { id: 'tools-plugin', items: grouped.plugin },
@@ -530,7 +554,7 @@ export async function readSessionInjection(ctx, sessionId, sourceKind, name) {
   return { name, sourceKind, content }
 }
 
-export async function buildSessionInventory(ctx, manager, sessionId, skillAccess) {
+export async function buildSessionInventory(ctx, manager, sessionId, skillAccess, viewStore) {
   let log
   try {
     log = await resolveSessionLog(ctx, sessionId)
@@ -572,15 +596,17 @@ export async function buildSessionInventory(ctx, manager, sessionId, skillAccess
 
   const errors = []
   let skillSnapshot = { skills: [], complete: true }
+  let skillOrigin = null
   if (agent) {
     try {
-      const workspace = {
-        cwd,
-        scope: agent,
-        signal: AbortSignal.timeout(5000),
-      }
+      const lookup = { cwd, scope: agent }
       const hostRef = ctx.get('workingDirectory')?.host?.(agent.session)
-      if (hostRef?.cwd) workspace.host = hostRef.id
+      if (hostRef?.cwd) lookup.host = hostRef.id
+      skillOrigin = {
+        key: `session\0${sessionId}\0${cwd}\0${lookup.host ?? ''}`,
+        lookup,
+      }
+      const workspace = { ...lookup, signal: AbortSignal.timeout(5000) }
       skillSnapshot = skillAccess ? await skillAccess.rawSnapshot(workspace) : await ctx.get('skills').snapshot(workspace)
     } catch (error) {
       skillSnapshot = { skills: [], complete: false }
@@ -593,6 +619,8 @@ export async function buildSessionInventory(ctx, manager, sessionId, skillAccess
     modelSurfaceAvailable: actualNames.has('skill'),
     globalDisabled,
     projectDisabled: new Set(projectSettings.disabled),
+    viewStore,
+    viewFor: () => skillOrigin,
   })
 
   const mcp = []

@@ -4,6 +4,7 @@ import { SkillAccess } from './src/skill-settings.js'
 import { GlobalMcpManager } from './src/global-mcp.js'
 import { buildGlobalInventory, buildSessionInventory, readGlobalInjection, readSessionInjection } from './src/inventory.js'
 import { agentCandidatePaths, globalAgentPaths, readAgentFile, saveAgentFile, setAgentEnabled } from './src/agents.js'
+import { readSkillContent, SkillViewStore } from './src/skill-content.js'
 import { ToolAccess } from './src/tool-access.js'
 import { errorMessage, isSkillName, pluginConfigPath, projectRootFor } from './src/util.js'
 
@@ -77,6 +78,7 @@ export async function apply(ctx) {
   ctx.effect(() => () => toolAccess.dispose(), 'capability-inventory.tools')
   manager.attach()
   ctx.effect(() => () => manager.dispose(), 'capability-inventory.lifecycle')
+  const skillViews = new SkillViewStore()
 
   for (const agent of manager.liveAgents()) {
     try { manager.ensureProjectForAgent(agent) } catch {}
@@ -95,12 +97,22 @@ export async function apply(ctx) {
       const method = req.method || 'GET'
 
       if (method === 'GET' && parts.length === 1 && parts[0] === 'global') {
-        const data = await buildGlobalInventory(ctx, skillAccess)
+        const data = await buildGlobalInventory(ctx, skillAccess, skillViews)
         data.globalMcp = await globalMcp.snapshot()
         return sendJson(res, 200, { ok: true, data })
       }
       if (method === 'GET' && parts.length === 2 && parts[0] === 'global' && parts[1] === 'injection') {
         const data = await readGlobalInjection(ctx, url.searchParams.get('sourceKind'), url.searchParams.get('name'))
+        return sendJson(res, 200, { ok: true, data })
+      }
+      if (method === 'GET' && parts.length === 2 && parts[0] === 'skills' && parts[1] === 'content') {
+        const id = url.searchParams.get('id')
+        if (typeof id !== 'string' || !id || id.length > 128) {
+          return fail(res, 400, 'INVALID_REQUEST', 'Skill 查看标识无效。')
+        }
+        const data = await readSkillContent(skillViews.get(id), {
+          getSkill: (name, options) => skillAccess.rawGet(name, options),
+        })
         return sendJson(res, 200, { ok: true, data })
       }
       if (method === 'POST' && parts.length === 2 && parts[0] === 'skills' && parts[1] === 'global') {
@@ -121,7 +133,7 @@ export async function apply(ctx) {
       }
       if (method === 'GET' && parts.length === 2 && parts[0] === 'session') {
         const sessionId = parts[1]
-        const data = await buildSessionInventory(ctx, manager, sessionId, skillAccess)
+        const data = await buildSessionInventory(ctx, manager, sessionId, skillAccess, skillViews)
         data.globalMcp = await globalMcp.snapshot()
         return sendJson(res, 200, { ok: true, data })
       }

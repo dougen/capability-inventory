@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const instrumented = source.replace(
   '    return plugin',
-  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot } }',
+  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot } }',
 )
 assert.notEqual(instrumented, source)
 
@@ -146,7 +146,7 @@ function loadTestExports() {
 }
 
 const {
-  Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot,
+  Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot,
 } = loadTestExports()
 const labels = new Proxy({}, { get: (_target, property) => String(property) })
 
@@ -582,6 +582,165 @@ test('ItemCard adds a view action only for cards that provide an onView handler'
     assert.match(viewable.tree.props.className, /ci-other-card/)
   } finally {
     viewable.unmount()
+  }
+})
+
+test('SkillDialog shows raw file content read-only and loads it by opaque handle', async () => {
+  const previousFetch = globalThis.fetch
+  const requests = []
+  const content = '---\nname: alpha\ndescription: file skill\n---\n\nRaw prompt body.'
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({ url, method: options.method || 'GET' })
+    return okResponse({ name: 'alpha', kind: 'file', path: '/skills/alpha/SKILL.md', provider: 'filesystem', source: '/skills/alpha/SKILL.md', content })
+  }
+  try {
+    const view = createRuntime(SkillDialog, {
+      item: { name: 'alpha', viewId: 'view-1', viewKind: 'file', source: '/skills/alpha' },
+      t: labels,
+      onClose() {},
+    })
+    try {
+      await flushAsync()
+      assert.deepEqual(requests, [{ url: '/api/capability-inventory/skills/content?id=view-1', method: 'GET' }])
+      const dialog = find(view.tree, node => node.type === Dialog)
+      assert.ok(dialog)
+      assert.equal(dialog.props.title, 'skillViewTitle：alpha')
+      assert.equal(dialog.props.closeOnBackdrop, false)
+      assert.equal(find(view.tree, node => node.props.className === 'ci-badge ci-warn'), undefined)
+      const pathLine = find(view.tree, node => node.type === 'p' && node.props.className === 'ci-agent-path')
+      assert.equal(pathLine.children.join(''), '/skills/alpha/SKILL.md')
+      assert.equal(find(view.tree, node => node.type === 'textarea'), undefined)
+      for (const action of ['clear', 'undo', 'save', 'retry']) {
+        assert.equal(find(view.tree, node => node.type === 'button' && node.children.includes(action)), undefined)
+      }
+      const readOnly = () => find(view.tree, node => node.type === 'div' && String(node.props.className).includes('ci-agent-readonly'))
+      assert.equal(readOnly().children.join(''), content)
+      assert.match(readOnly().props.className, /ci-agent-wrap/)
+      assert.equal(readOnly().props.tabIndex, 0)
+      assert.equal(readOnly().props['aria-label'], 'skillContentLabel')
+
+      const checkbox = find(view.tree, node => node.type === 'input' && node.props.type === 'checkbox')
+      checkbox.props.onChange({ target: { checked: false } })
+      assert.equal(find(view.tree, node => node.type === 'input' && node.props.type === 'checkbox').props.checked, false)
+      assert.doesNotMatch(readOnly().props.className, /ci-agent-wrap/)
+    } finally {
+      view.unmount()
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('SkillDialog distinguishes dynamic and remote provider content and handles empty content', async () => {
+  const previousFetch = globalThis.fetch
+  const responses = [
+    { name: 'runtime-skill', kind: 'dynamic', path: '', provider: 'runtime', source: 'DSH', content: 'Runtime prompt body.' },
+    { name: 'remote-skill', kind: 'remote', path: '/remote/skills/remote-skill/SKILL.md', provider: 'filesystem', source: '/remote/skills/remote-skill', content: 'Remote provider body.' },
+    { name: 'empty-skill', kind: 'dynamic', path: '', provider: 'runtime', source: 'DSH', content: '' },
+  ]
+  globalThis.fetch = async () => okResponse(responses.shift())
+  try {
+    const view = createRuntime(SkillDialog, {
+      item: { name: 'runtime-skill', viewId: 'view-2', viewKind: 'dynamic', source: 'DSH' },
+      t: labels,
+      onClose() {},
+    })
+    try {
+      await flushAsync()
+      const badge = find(view.tree, node => node.props.className === 'ci-badge ci-warn')
+      assert.ok(badge)
+      assert.ok(badge.children.includes('skillDynamicBadge'))
+      const pathLine = find(view.tree, node => node.type === 'p' && node.props.className === 'ci-agent-path')
+      assert.equal(pathLine.children.join(''), 'DSH')
+      const readOnly = find(view.tree, node => node.type === 'div' && String(node.props.className).includes('ci-agent-readonly'))
+      assert.equal(readOnly.children.join(''), 'Runtime prompt body.')
+    } finally {
+      view.unmount()
+    }
+
+    const remoteView = createRuntime(SkillDialog, {
+      item: { name: 'remote-skill', viewId: 'view-remote', viewKind: 'remote', source: '/remote/skills/remote-skill' },
+      t: labels,
+      onClose() {},
+    })
+    try {
+      await flushAsync()
+      const badge = find(remoteView.tree, node => node.props.className === 'ci-badge ci-warn')
+      assert.ok(badge)
+      assert.ok(badge.children.includes('skillRemoteBadge'))
+      assert.equal(badge.children.includes('skillDynamicBadge'), false)
+      const pathLine = find(remoteView.tree, node => node.type === 'p' && node.props.className === 'ci-agent-path')
+      assert.equal(pathLine.children.join(''), '/remote/skills/remote-skill/SKILL.md')
+      const readOnly = find(remoteView.tree, node => node.type === 'div' && String(node.props.className).includes('ci-agent-readonly'))
+      assert.equal(readOnly.children.join(''), 'Remote provider body.')
+    } finally {
+      remoteView.unmount()
+    }
+
+    const emptyView = createRuntime(SkillDialog, {
+      item: { name: 'empty-skill', viewId: 'view-3', viewKind: 'dynamic', source: 'DSH' },
+      t: labels,
+      onClose() {},
+    })
+    try {
+      await flushAsync()
+      const empty = find(emptyView.tree, node => node.props.className === 'ci-empty ci-skill-empty')
+      assert.ok(empty)
+      assert.ok(empty.children.includes('skillContentEmpty'))
+      assert.equal(find(emptyView.tree, node => node.type === 'div' && String(node.props.className).includes('ci-agent-readonly')), undefined)
+    } finally {
+      emptyView.unmount()
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('SkillDialog explains read failures without a retry button and needs a view handle', async () => {
+  const previousFetch = globalThis.fetch
+  const requests = []
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({ url, method: options.method || 'GET' })
+    return {
+      ok: false,
+      status: 404,
+      json: async () => ({ ok: false, error: { code: 'SKILL_READ_FAILED', message: '无法读取 Skill 文件（/skills/missing/SKILL.md）：文件不存在。' } }),
+    }
+  }
+  try {
+    const view = createRuntime(SkillDialog, {
+      item: { name: 'missing', viewId: 'view-missing', viewKind: 'file', source: '/skills/missing' },
+      t: labels,
+      onClose() {},
+    })
+    try {
+      await flushAsync()
+      assert.equal(requests.length, 1)
+      const alert = find(view.tree, node => node.props.className === 'ci-error' && node.props.role === 'alert')
+      assert.ok(alert)
+      assert.match(alert.children.join(''), /文件不存在/)
+      assert.equal(find(view.tree, node => node.type === 'button'), undefined)
+      assert.equal(find(view.tree, node => node.type === 'div' && String(node.props.className).includes('ci-agent-readonly')), undefined)
+    } finally {
+      view.unmount()
+    }
+
+    const noHandle = createRuntime(SkillDialog, {
+      item: { name: 'stale', source: 'DSH' },
+      t: labels,
+      onClose() {},
+    })
+    try {
+      await flushAsync()
+      assert.equal(requests.length, 1)
+      const alert = find(noHandle.tree, node => node.props.className === 'ci-error' && node.props.role === 'alert')
+      assert.ok(alert)
+      assert.ok(alert.children.includes('skillViewUnavailable'))
+    } finally {
+      noHandle.unmount()
+    }
+  } finally {
+    globalThis.fetch = previousFetch
   }
 })
 
