@@ -4,6 +4,11 @@
   "private": true,
   "type": "module",
   "description": "Inventory of what DSH automatically injects into model context, with project-level MCP management.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/dougen/capability-inventory.git"
+  },
   "exports": {
     ".": "./index.js",
     "./client": "./client.js",
