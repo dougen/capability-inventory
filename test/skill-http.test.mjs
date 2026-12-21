@@ -21,6 +21,7 @@ test('skill content route reads files and provider content on demand, including 
 
     const agent = { session: { id: 's1', header: { cwd: project } }, ctx: { tools: {} } }
     let providerReads = 0
+    let promptError = null
     const skills = {
       async snapshot() {
         return {
@@ -47,7 +48,12 @@ test('skill content route reads files and provider content on demand, including 
       sessionQuery: { readSession: async () => ({ session: { cwd: project }, events: [] }) },
       mcpManager: { list: () => [] },
       skills,
-      systemPrompt: { assemble: async () => ({ sections: [], contexts: [] }) },
+      systemPrompt: {
+        async assemble() {
+          if (promptError) throw new Error(promptError)
+          return { sections: [], contexts: [] }
+        },
+      },
     }
     const ctx = {
       get: name => services[name],
@@ -61,12 +67,15 @@ test('skill content route reads files and provider content on demand, including 
       webServer: { register(value) { route = value; return () => {} } },
     }
     await apply(ctx)
-    const call = async (method, url, body) => {
+    const call = async (method, url, body, locale) => {
       const chunks = body === undefined ? [] : [Buffer.from(JSON.stringify(body))]
       const req = {
         method,
         url,
-        headers: { host: '127.0.0.1:3080' },
+        headers: {
+          host: '127.0.0.1:3080',
+          ...(locale ? { 'x-dsh-locale': locale } : {}),
+        },
         async *[Symbol.asyncIterator]() { for (const chunk of chunks) yield chunk },
       }
       let status
@@ -132,6 +141,21 @@ test('skill content route reads files and provider content on demand, including 
     response = await call('GET', '/api/capability-inventory/skills/content')
     assert.equal(response.status, 400)
     assert.equal(response.payload.error.code, 'INVALID_REQUEST')
+
+    response = await call('GET', '/api/capability-inventory/skills/content?id=unknown', undefined, 'en-US')
+    assert.equal(response.status, 404)
+    assert.equal(response.payload.error.message, 'This Skill has changed. Close the dialog and open it again.')
+
+    response = await call('GET', '/api/capability-inventory/skills/content', undefined, 'en')
+    assert.equal(response.status, 400)
+    assert.equal(response.payload.error.message, 'Invalid Skill view handle.')
+
+    promptError = 'prompt down'
+    response = await call('GET', '/api/capability-inventory/session/s1', undefined, 'en')
+    assert.equal(response.status, 200)
+    assert.ok(response.payload.data.errors.includes('Failed to read the system prompt: prompt down'))
+    response = await call('GET', '/api/capability-inventory/session/s1')
+    assert.ok(response.payload.data.errors.includes('系统提示读取失败：prompt down'))
   } finally {
     for (const dispose of disposers.reverse()) await dispose()
     await rm(base, { recursive: true, force: true })

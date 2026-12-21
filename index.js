@@ -4,6 +4,7 @@ import { SkillAccess } from './src/skill-settings.js'
 import { GlobalMcpManager } from './src/global-mcp.js'
 import { buildGlobalInventory, buildSessionInventory, readGlobalInjection, readSessionInjection } from './src/inventory.js'
 import { agentCandidatePaths, globalAgentPaths, readAgentFile, saveAgentFile, setAgentEnabled } from './src/agents.js'
+import { localizePayload, requestLocale } from './src/localize.js'
 import { readSkillContent, SkillViewStore } from './src/skill-content.js'
 import { ToolAccess } from './src/tool-access.js'
 import { errorMessage, isSkillName, pluginConfigPath, projectRootFor } from './src/util.js'
@@ -15,12 +16,13 @@ const BASE = '/api/capability-inventory'
 
 function sendJson(res, status, payload) {
   if (res.headersSent) return
+  const localized = localizePayload(payload, res.capinvLocale)
   res.writeHead(status, {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
   })
-  res.end(JSON.stringify(payload))
+  res.end(JSON.stringify(localized))
 }
 
 function fail(res, status, code, message) {
@@ -87,6 +89,7 @@ export async function apply(ctx) {
 
   const handler = async (req, res) => {
     try {
+      res.capinvLocale = requestLocale(req)
       if (!sameOrigin(req)) return fail(res, 403, 'FORBIDDEN', '仅允许同源请求。')
       const url = new URL(req.url, 'http://localhost')
       if (!url.pathname.startsWith(`${BASE}/`) && url.pathname !== BASE) {

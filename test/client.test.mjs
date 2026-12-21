@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const instrumented = source.replace(
   '    return plugin',
-  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot } }',
+  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api } }',
 )
 assert.notEqual(instrumented, source)
 
@@ -146,7 +146,7 @@ function loadTestExports() {
 }
 
 const {
-  Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot,
+  Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api,
 } = loadTestExports()
 const labels = new Proxy({}, { get: (_target, property) => String(property) })
 
@@ -741,6 +741,90 @@ test('SkillDialog explains read failures without a retry button and needs a view
     }
   } finally {
     globalThis.fetch = previousFetch
+  }
+})
+
+test('locale selection follows DSH, reaches API requests, and localizes Dialog labels', async () => {
+  const previousFetch = globalThis.fetch
+  const sentHeaders = []
+  globalThis.fetch = async (url, options = {}) => {
+    sentHeaders.push(options.headers || {})
+    return okResponse({})
+  }
+  try {
+    function LocaleProbe({ ctx }) {
+      return { type: 'probe', props: { lang: useLocale(ctx) }, children: [] }
+    }
+    const zhView = createRuntime(LocaleProbe, {
+      ctx: { locale: { subscribe: () => () => {}, getSnapshot: () => ({ active: 'zh-CN' }) } },
+    })
+    try {
+      assert.equal(zhView.tree.props.lang, 'zh')
+      await api('/locale-check')
+      assert.equal(sentHeaders.at(-1)['x-dsh-locale'], 'zh')
+      const dialog = createRuntime(Dialog, { title: '标题', onClose() {} })
+      try {
+        const close = find(dialog.tree, node => node.type === 'button' && node.props.className === 'ci-icon-btn')
+        assert.equal(close.props['aria-label'], '关闭')
+      } finally {
+        dialog.unmount()
+      }
+    } finally {
+      zhView.unmount()
+    }
+
+    for (const active of ['en-US', 'ja', 'fr']) {
+      const view = createRuntime(LocaleProbe, {
+        ctx: { locale: { subscribe: () => () => {}, getSnapshot: () => ({ active }) } },
+      })
+      try {
+        assert.equal(view.tree.props.lang, 'en')
+        await api('/locale-check')
+        assert.equal(sentHeaders.at(-1)['x-dsh-locale'], 'en')
+        const dialog = createRuntime(Dialog, { title: 'Title', onClose() {} })
+        try {
+          const close = find(dialog.tree, node => node.type === 'button' && node.props.className === 'ci-icon-btn')
+          assert.equal(close.props['aria-label'], 'Close')
+        } finally {
+          dialog.unmount()
+        }
+      } finally {
+        view.unmount()
+      }
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+  }
+})
+
+test('ServerEditor uses the localized invalid JSON message', () => {
+  const view = createRuntime(ServerEditor, {
+    scope: 'project',
+    sessionId: 'session-1',
+    projectRoot: '/project',
+    initial: {
+      name: 'demo',
+      entry: { transport: 'stdio', command: 'node', args: [], env: {}, enabled: true },
+      revision: 'r1',
+      isNew: false,
+      error: '',
+    },
+    t: labels,
+    onClose() {},
+    onDone() {},
+  })
+  try {
+    const tabs = () => walk(view.tree).filter(node => node.type === 'button' && node.props.role === 'tab')
+    tabs()[1].props.onClick()
+    const jsonArea = find(view.tree, node => node.type === 'textarea' && String(node.props.className).includes('ci-json'))
+    assert.ok(jsonArea)
+    jsonArea.props.onChange({ target: { value: '{' } })
+    tabs()[0].props.onClick()
+    const alert = find(view.tree, node => node.props.className === 'ci-error' && node.props.role === 'alert')
+    assert.ok(alert)
+    assert.ok(alert.children.includes('invalidJson'))
+  } finally {
+    view.unmount()
   }
 })
 

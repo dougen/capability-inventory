@@ -8,6 +8,7 @@ window.__ModuleLoader__.load({
     const API = '/api/capability-inventory'
     const PLUGIN_ID = 'capability-inventory'
     const ENTRY_LABEL = { zh: '能力清单', en: 'Capability inventory' }
+    let apiLocale = 'en'
 
     const STR = {
       zh: {
@@ -25,8 +26,9 @@ window.__ModuleLoader__.load({
         projectMcp: '项目 MCP', projectMcpSub: '配置保存在项目根的 .dsh/mcp.json；仅当前会话所属项目可编辑。',
         addServer: '添加 server', edit: '编辑', delete: '删除', authorize: '待授权 · 查看并授权', authorizeShort: '授权',
         view: '查看', undo: '撤销', clear: '清空', agentsFileContent: 'AGENTS.md 内容', injectionContent: '注入内容', wrapLines: '自动换行',
+        close: '关闭', invalidJson: 'JSON 格式无效',
         skillViewTitle: '查看 Skill', skillContentLabel: 'Skill 提示词内容', skillContentEmpty: '这个 Skill 没有可显示的正文内容。',
-        skillViewUnavailable: '无法读取该 Skill 的内容，请刷新后重试。', skillDynamicBadge: '动态生成，无独立 SKILL.md',
+        skillViewUnavailable: '无法读取该 Skill 的内容，请刷新后重试。', skillDynamicBadge: '动态内容（由提供者返回）',
         skillRemoteBadge: '远端主机 Skill，仅显示提供者正文',
         clearConfirmTitle: '确认清空 AGENTS.md', clearConfirm: '清空后保存将写入空文件。是否继续？', clearConfirmAction: '确认清空',
         enableAgent: '开启 AGENTS.md', disableAgent: '关闭 AGENTS.md',
@@ -90,8 +92,9 @@ window.__ModuleLoader__.load({
         projectMcp: 'Project MCP', projectMcpSub: 'Stored at the project root in .dsh/mcp.json; editable only for the current session’s project.',
         addServer: 'Add server', edit: 'Edit', delete: 'Delete', authorize: 'Authorization required · Review and authorize', authorizeShort: 'Authorize',
         view: 'View', undo: 'Undo', clear: 'Clear', agentsFileContent: 'AGENTS.md content', injectionContent: 'Injected content', wrapLines: 'Wrap lines',
+        close: 'Close', invalidJson: 'Invalid JSON',
         skillViewTitle: 'View skill', skillContentLabel: 'Skill prompt content', skillContentEmpty: 'This skill has no body content to display.',
-        skillViewUnavailable: 'Unable to read this skill’s content. Refresh and try again.', skillDynamicBadge: 'Dynamic, no standalone SKILL.md',
+        skillViewUnavailable: 'Unable to read this skill’s content. Refresh and try again.', skillDynamicBadge: 'Dynamic content (provider-supplied)',
         skillRemoteBadge: 'Remote-host skill, provider body only',
         clearConfirmTitle: 'Confirm clearing AGENTS.md', clearConfirm: 'The empty file is written after you save. Continue clearing?', clearConfirmAction: 'Clear',
         enableAgent: 'Enable AGENTS.md', disableAgent: 'Disable AGENTS.md',
@@ -148,6 +151,7 @@ window.__ModuleLoader__.load({
         () => ctx.locale.getSnapshot(),
       )
       const lang = String(snapshot?.active || 'en').toLowerCase().startsWith('zh') ? 'zh' : 'en'
+      apiLocale = lang
       return lang
     }
 
@@ -158,6 +162,7 @@ window.__ModuleLoader__.load({
         ...options,
         headers: {
           ...(options.body ? { 'content-type': 'application/json' } : {}),
+          'x-dsh-locale': apiLocale,
           ...(options.headers || {}),
         },
         body: options.body && typeof options.body !== 'string' ? JSON.stringify(options.body) : options.body,
@@ -746,7 +751,7 @@ window.__ModuleLoader__.load({
       },
       h('div', { className: 'ci-dialog-head' },
         h('h2', null, title),
-        h('button', { type: 'button', className: 'ci-icon-btn', 'aria-label': 'Close', onClick: onClose }, '×')),
+        h('button', { type: 'button', className: 'ci-icon-btn', 'aria-label': STR[apiLocale].close, onClick: onClose }, '×')),
       h('div', { className: 'ci-dialog-body' }, children))
     }
 
@@ -1078,7 +1083,7 @@ window.__ModuleLoader__.load({
             setError('')
             setMode('simple')
           } catch {
-            setError('JSON 格式无效')
+            setError(t.invalidJson)
           }
         }
       }
@@ -1086,7 +1091,7 @@ window.__ModuleLoader__.load({
         event.preventDefault(); setError('')
         let outgoing
         if (mode === 'advanced') {
-          try { outgoing = JSON.parse(jsonText) } catch { setError('JSON 格式无效'); return }
+          try { outgoing = JSON.parse(jsonText) } catch { setError(t.invalidJson); return }
         } else {
           outgoing = { ...entry }
           for (const field of ['env', 'headers']) {
