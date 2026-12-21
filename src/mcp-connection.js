@@ -131,7 +131,7 @@ export class ProjectMcpConnection {
         })
       }
       const client = new Client(
-        { name: 'dsh-capability-inventory', version: '1.0.0' },
+    { name: 'dsh-capability-inventory', version: '1.1.0' },
         { capabilities: {}, versionNegotiation: { mode: 'auto' } },
       )
       this.client = client
