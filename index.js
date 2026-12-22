@@ -269,5 +269,6 @@ export async function apply(ctx) {
     kind: 'prefix',
     path: BASE,
     handler,
+    auth: 'required',
   }), 'capability-inventory.routes')
 }
