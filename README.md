@@ -69,6 +69,8 @@ Skills have Global and Project sections. Turning a skill off hides it from the m
 
 Global MCP servers apply to every session. You can add, edit, enable, disable, and delete servers. Enter a name, a local command or HTTP address, arguments, environment variables, headers, timeouts, and a tool loading mode, or edit the JSON directly.
 
+Global cards cover both sources: servers added or edited through the form are stored in DSH Settings (`mcp-manager`); MCP server rows already declared in the profile's `cordis.patch.yml` (both `@deepseek-ai/dsh-mcp-manager/server` rows and `@deepseek-ai/dsh-mcp-client` rows) also appear as global cards with the same enable, disable, edit, and delete actions.
+
 DSH handles connecting, reconnecting, and account authorization. Inherited entries from a higher configuration layer can be edited or disabled here, but not deleted.
 
 ### Manage project MCP
@@ -91,6 +93,6 @@ Use the session capability inventory to manage MCP servers that belong to the cu
 
 - `data/capability-inventory/config.json` under the current DSH configuration: tool and skill switches, and project MCP approvals.
 - `.dsh/mcp.json` at the project root: project MCP definitions.
-- Global MCP servers are written through DSH settings to `cordis.patch.yml` in the current configuration and managed by DSH.
+- Global MCP: Settings entries added or edited through the plugin are written to `cordis.patch.yml` in the current configuration; MCP server rows declared directly in that file are edited, switched, or removed in place. DSH manages their connections.
 
 After the plugin is removed, tool and skill filtering stops and project MCP connections close; the project's `.dsh/mcp.json` is kept.

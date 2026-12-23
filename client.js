@@ -572,9 +572,17 @@ window.__ModuleLoader__.load({
         const allMcp = items('mcp')
         const globalMcp = allMcp.filter(item => item.sourceKind !== 'mcp-project')
         const projectMcpItems = allMcp.filter(item => item.sourceKind === 'mcp-project')
+        const globalMcpNames = new Set(globalMcp.map(item => item.name))
+        for (const server of Array.isArray(snapshot.globalMcp?.servers) ? snapshot.globalMcp.servers : []) {
+          if (server?.name) globalMcpNames.add(server.name)
+        }
+        const projectMcpNames = new Set(projectMcpItems.map(item => item.name))
+        for (const server of Array.isArray(snapshot.projectMcp?.servers) ? snapshot.projectMcp.servers : []) {
+          if (server?.name) projectMcpNames.add(server.name)
+        }
         const mcpGroups = [{
-          id: 'global', title: t.mcpGlobalSub, count: globalMcp.length, custom: true,
-          filterNames: globalMcp.map(item => item.name),
+          id: 'global', title: t.mcpGlobalSub, count: globalMcpNames.size, custom: true,
+          filterNames: [...globalMcpNames],
           render: query => {
             if (renderGlobalMcp) return renderGlobalMcp({ items: globalMcp, query })
             const needle = query.trim().toLowerCase()
@@ -584,13 +592,14 @@ window.__ModuleLoader__.load({
         }]
         if (renderProject) {
           mcpGroups.push({
-            id: 'project', title: t.mcpProjectSub, count: projectMcpItems.length, custom: true,
-            filterNames: projectMcpItems.map(item => item.name),
+            id: 'project', title: t.mcpProjectSub, count: projectMcpNames.size, custom: true,
+            filterNames: [...projectMcpNames],
             render: query => renderProject({ items: projectMcpItems, query }),
           })
         }
         groups.push({
-          id: 'mcp', title: t.mcpGroup, count: allMcp.length,
+          id: 'mcp', title: t.mcpGroup,
+          count: globalMcpNames.size + (renderProject ? projectMcpNames.size : 0),
           content: () => h(GroupSwitch, { key: 'mcp', scope: 'mcp', label: t.mcpGroup, t, query, onToggleSkill: toggleSkill, groups: mcpGroups }),
         })
       }
@@ -607,12 +616,13 @@ window.__ModuleLoader__.load({
               render: value => {
                 const needle = value.trim().toLowerCase()
                 const visible = needle ? agents.filter(item => item.name.toLowerCase().includes(needle)) : agents
-                return visible.length
-                  ? h('ul', { className: 'ci-card-grid' }, visible.map((item, index) => h(AgentsCard, {
-                    key: `${item.sourceKind}-${item.name}-${item.source}-${index}`,
-                    item, t, onToggle: toggleAgent, onView: setAgentItem,
-                  })))
-                  : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty)
+                return h('div', { className: 'ci-tab-panel' },
+                  visible.length
+                    ? h('ul', { className: 'ci-card-grid' }, visible.map((item, index) => h(AgentsCard, {
+                      key: `${item.sourceKind}-${item.name}-${item.source}-${index}`,
+                      item, t, onToggle: toggleAgent, onView: setAgentItem,
+                    })))
+                    : h('p', { className: 'ci-empty' }, needle ? t.noMatches : t.empty))
               },
             }],
           }),
@@ -1325,27 +1335,21 @@ window.__ModuleLoader__.load({
         setError('')
         try {
           const enabled = server.enabled === false
-          if (isGlobal) {
-            const current = await api(`${basePath}/edit/${encoded(server.name)}`)
-            await api(`${basePath}/servers/${encoded(server.name)}`, {
-              method: 'PUT', body: { entry: { ...current.entry, enabled }, expectedRevision: current.revision },
-            })
-          } else {
-            await api(`${basePath}/toggle/${encoded(server.name)}`, {
-              method: 'POST', body: { enabled, expectedRevision: data?.revision ?? '' },
-            })
-          }
+          await api(`${basePath}/toggle/${encoded(server.name)}`, {
+            method: 'POST', body: { enabled, expectedRevision: server.revision ?? data?.revision ?? '' },
+          })
           await refresh()
         } catch (err) { setError(err.message) } finally { end(key) }
       }
-      async function remove(name) {
+      async function remove(server) {
         if (!window.confirm(deleteQuestion)) return
+        const name = server.name
         const key = `remove:${name}`
         if (!begin(key)) return
         setError('')
         try {
           await api(`${basePath}/servers/${encoded(name)}`, {
-            method: 'DELETE', body: { expectedRevision: data?.revision ?? '' },
+            method: 'DELETE', body: { expectedRevision: server.revision ?? data?.revision ?? '' },
           })
           await refresh()
         } catch (err) { setError(err.message) } finally { end(key) }
@@ -1410,7 +1414,12 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'ci-item-title', title: server.name }, server.name),
                 h('div', { className: 'ci-item-head-tools' }, h(Badge, { code: server.status.code, t }), switchEl)),
               sourceText ? h('span', { className: 'ci-item-source' }, sourceText) : null,
-              tools.length ? h(ToolDisclosure, { tools, t }) : null,
+              tools.length
+                ? h(ToolDisclosure, { tools, t })
+                : h('div', { className: 'ci-tool-disclosure ci-tool-placeholder', 'aria-hidden': true },
+                  h('span', { className: 'ci-collapse-btn' },
+                    h('span', { className: 'ci-caret' }, '▸'),
+                    `${t.expandTools} (0)`)),
               h('div', { className: 'ci-row-footer' },
                 h('div', { className: 'ci-row-actions' },
                   !isGlobal && server.valid && !server.authorized
@@ -1428,7 +1437,7 @@ window.__ModuleLoader__.load({
                     className: 'ci-btn ci-btn-small ci-btn-danger',
                     disabled: (isGlobal && server.inherited) || pending.has(`remove:${server.name}`),
                     title: isGlobal && server.inherited ? t.inheritedServerHint : undefined,
-                    onClick: () => remove(server.name),
+                    onClick: () => remove(server),
                   }, t.delete)),
                 server.toolLoading === 'on-demand'
                   ? h('span', { className: 'ci-demand-badge' }, t.loadingOnDemand)
@@ -1443,7 +1452,7 @@ window.__ModuleLoader__.load({
     }
 
     const CSS = `
-.ci-page{position:relative;z-index:1;box-sizing:border-box;height:100%;min-height:0;overflow:auto;padding:24px 28px 48px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
+.ci-page{position:relative;z-index:1;box-sizing:border-box;height:100%;min-height:0;overflow:auto;scrollbar-gutter:stable;padding:24px 28px 48px;color:var(--dsw-alias-label-primary);background:var(--dsw-alias-bg-base);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:14px;line-height:1.5}
 .ci-inner{max-width:1080px;margin:0 auto}
 .ci-header{display:flex;gap:16px;align-items:flex-start;justify-content:space-between;margin-bottom:20px}
 .ci-header h1{font-size:22px;line-height:1.25;margin:0 0 6px;font-weight:650}
@@ -1498,8 +1507,8 @@ window.__ModuleLoader__.load({
 .ci-tab-panel{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:12px 14px;min-width:0}
 .ci-tab-panel.ci-custom-panel{background:transparent;border:0;padding:0}
 .ci-card-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;align-items:start}
-.ci-item-card{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;min-width:0;height:94px;overflow:hidden;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
-.ci-item-card:has(.ci-tool-disclosure .ci-tools){grid-column:1/-1;height:auto;min-height:0;overflow:visible}
+.ci-item-card{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;min-width:0;height:120px;overflow:hidden;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
+.ci-item-card:has(.ci-tool-disclosure .ci-tools){position:relative;z-index:30;overflow:visible}
 .ci-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
 .ci-item-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:13px;font-weight:600;line-height:1.3;min-height:calc(1.3em * 2);min-width:0;flex:1;overflow-wrap:anywhere;word-break:break-word}
 .ci-item-detail{display:block;font-size:11px;color:var(--dsw-alias-label-secondary);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
@@ -1514,13 +1523,13 @@ window.__ModuleLoader__.load({
 .ci-switch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 .ci-switch:disabled{opacity:.5;cursor:default}
 .ci-item-card .ci-badge{font-size:11px;padding:1px 7px;flex-shrink:0}
-.ci-tool-disclosure{display:flex;flex-direction:column;align-items:flex-start;min-width:0;width:100%}
+.ci-tool-disclosure{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-width:0;width:100%}
+.ci-tool-placeholder{visibility:hidden;pointer-events:none;user-select:none}
 .ci-collapse-btn{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);background:transparent;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:1px 6px;cursor:pointer}
 .ci-collapse-btn:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
 .ci-collapse-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
 .ci-caret{display:inline-block;font-size:10px;line-height:1;transition:transform .12s ease}
 .ci-caret-open{transform:rotate(90deg)}
-.ci-tool-disclosure .ci-tools{width:100%;margin-top:5px}
 .ci-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2)}
 .ci-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
 .ci-badge.ci-ok{color:var(--dsw-alias-state-success-primary)}.ci-badge.ci-warn{color:var(--dsw-alias-state-warn-primary)}.ci-badge.ci-error{color:var(--dsw-alias-state-error-primary)}.ci-badge.ci-neutral{color:var(--dsw-alias-state-idle-primary)}
@@ -1532,24 +1541,20 @@ window.__ModuleLoader__.load({
 .ci-details>summary .ci-item-head{padding-right:2px}
 .ci-details>summary .ci-item-title:before{content:'▸';display:inline-block;margin-right:5px;color:var(--dsw-alias-label-secondary);transition:transform .12s ease}
 .ci-details[open]>summary .ci-item-title:before{transform:rotate(90deg)}
-.ci-tools{list-style:none;margin:2px 0 0;padding:8px 4px 2px 0;border-top:1px solid var(--dsw-alias-border-l1);max-height:240px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;display:flex;flex-wrap:wrap;align-content:flex-start;gap:6px}
+.ci-tools{position:absolute;top:calc(100% + 5px);left:0;z-index:40;box-sizing:border-box;width:100%;min-width:220px;list-style:none;margin:0;padding:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-2);box-shadow:0 8px 24px rgba(0,0,0,.18);max-height:240px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;display:flex;flex-wrap:wrap;align-content:flex-start;gap:6px}
 .ci-tools:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px;border-radius:4px}
 .ci-tool{min-width:0;max-width:100%;padding:3px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);font-size:12px;line-height:1.4}
 .ci-tool-name{display:block;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
-.ci-project{margin-bottom:16px}
+.ci-project{margin-bottom:16px;padding:14px}
 .ci-custom-panel{min-width:0}
-.ci-project-grid{margin-top:10px}
+.ci-project-grid{margin-top:10px;align-items:stretch}
 .ci-project-row{gap:6px}
-.ci-project-row{height:auto;min-height:0;overflow:visible}
-.ci-project-row .ci-item-title{min-height:0}
+.ci-project-row .ci-item-title{display:block;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ci-project-row .ci-item-source{margin-top:0}
-.ci-agents-card{gap:6px;height:auto;min-height:0;overflow:visible}
-.ci-agents-card .ci-item-title{min-height:0}
-.ci-agents-card .ci-item-source{margin-top:0}
-.ci-other-card{height:auto;min-height:0;overflow:visible}
-.ci-other-card .ci-item-source{margin-top:0}
+.ci-agents-card{gap:6px}
+.ci-agents-card .ci-item-title{display:block;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ci-row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:2px}
-.ci-row-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:2px}
+.ci-row-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto}
 .ci-row-footer .ci-row-actions{flex:1 1 auto;min-width:0;margin-top:0}
 .ci-inherited-note{font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);align-self:center}
 .ci-dialog{box-sizing:border-box;width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 48px);margin:auto;padding:0;border:0;border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 24px 70px rgba(0,0,0,.28));overflow:hidden}

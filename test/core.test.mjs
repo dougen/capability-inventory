@@ -491,3 +491,221 @@ test('GlobalMcpManager protects inherited entries from deletion while editing ta
   assert.equal(afterProto.servers.some(server => server.name === '__proto__'), false)
   await assert.rejects(() => manager.rawEntryForEdit('__proto__'), /不存在或不可编辑/)
 })
+
+function createRowHarness({ rows = [], base = {}, user = {}, switchResult = { application: 'applied' } } = {}) {
+  const settingsHarness = createSettingsHarness({ base, user })
+  const state = rows.map(row => ({
+    entry: {
+      id: `include:${row.id}`,
+      options: { id: row.id, name: row.name, config: structuredClone(row.config) },
+      disabled: row.disabled === true,
+      fiber: row.fiber === false ? undefined : {},
+    },
+    inserted: row.inserted !== false,
+  }))
+  const calls = { editRow: 0, remove: 0, switches: [] }
+  const editor = {
+    configuration() { return state },
+    async editRow(entry, change) {
+      calls.editRow += 1
+      const row = state.find(item => item.entry === entry)
+      if (!row) throw new Error('Configuration entry is no longer available')
+      const current = structuredClone(row.entry.options.config ?? {})
+      const next = change(current, {})
+      row.entry = {
+        ...row.entry,
+        options: { ...row.entry.options, config: structuredClone(next) },
+      }
+    },
+    async remove(entry) {
+      calls.remove += 1
+      const index = state.findIndex(item => item.entry.id === entry.id)
+      if (index < 0) throw new Error('Configuration entry is no longer available')
+      if (!state[index].inserted) throw new Error(`Configuration entry "${entry.options.id}" is not a row this profile adds`)
+      state.splice(index, 1)
+    },
+  }
+  const pluginManager = {
+    async setPluginEnabled(entryId, enabled) {
+      calls.switches.push({ entryId, enabled })
+      const row = state.find(item => item.entry.id === entryId)
+      if (!row) throw new Error('unknown plugin')
+      if (switchResult.application === 'applied') row.entry = { ...row.entry, disabled: !enabled }
+      return switchResult
+    },
+  }
+  return { settings: settingsHarness.settings, state: () => state, calls, editor, pluginManager }
+}
+
+function rowGlobalContext(harness, { managerViews = [], tools = [] } = {}) {
+  return {
+    get(name) {
+      if (name === 'settings') return harness.settings
+      if (name === 'configEditor') return harness.editor
+      if (name === 'pluginManager') return harness.pluginManager
+      if (name === 'mcpManager') return { list: () => managerViews }
+      if (name === 'tools') return { getAll: () => tools }
+      return undefined
+    },
+  }
+}
+
+test('GlobalMcpManager lists and manages MCP rows declared in the profile composition', async () => {
+  const harness = createRowHarness({
+    rows: [
+      {
+        id: 'mcp-dbx',
+        name: '@deepseek-ai/dsh-mcp-client',
+        config: { serverName: 'dbx', transport: 'stdio', command: 'node', args: ['dbx.mjs'], toolLoading: 'on-demand' },
+      },
+      {
+        id: 'mcp-server-remote',
+        name: '@deepseek-ai/dsh-mcp-manager/server',
+        config: { serverName: 'remote', transport: 'streamable-http', url: 'https://example.test/mcp' },
+      },
+      {
+        id: 'mcp-bundled',
+        name: '@deepseek-ai/dsh-mcp-client',
+        config: { serverName: 'bundled', transport: 'stdio', command: 'node' },
+        inserted: false,
+        disabled: true,
+      },
+    ],
+    base: { inherited: { transport: 'stdio', command: 'node', enabled: true } },
+    user: { managed: { transport: 'stdio', command: 'node', enabled: true } },
+  })
+  const ctx = rowGlobalContext(harness, {
+    managerViews: [
+      { name: 'remote', configured: true, status: { state: 'connected', toolCount: 1 } },
+      { name: 'managed', configured: true, status: { state: 'connecting' } },
+      { name: 'inherited', configured: true, status: { state: 'failed', lastError: 'boom' } },
+    ],
+    tools: [
+      { name: 'mcp__dbx__load_tools' },
+      { name: 'mcp__dbx__query' },
+      { name: 'mcp__remote__ping' },
+      { name: 'mcp__managed__one' },
+    ],
+  })
+  const manager = new GlobalMcpManager(ctx)
+  const snapshot = await manager.snapshot()
+  const byName = name => snapshot.servers.find(server => server.name === name)
+  assert.deepEqual(snapshot.servers.map(server => server.name).sort(), ['bundled', 'dbx', 'inherited', 'managed', 'remote'])
+  assert.equal(byName('dbx').rowBased, true)
+  assert.equal(byName('dbx').status.code, 'connected')
+  assert.equal(byName('dbx').toolLoading, 'on-demand')
+  assert.equal(byName('dbx').enabled, true)
+  assert.equal(byName('dbx').inherited, false)
+  assert.deepEqual(byName('dbx').tools.map(tool => tool.name), ['mcp__dbx__load_tools', 'mcp__dbx__query'])
+  assert.ok(byName('dbx').tools.every(tool => tool.status === 'visible'))
+  assert.equal(typeof byName('dbx').revision, 'string')
+  assert.equal(byName('remote').status.code, 'connected')
+  assert.equal(byName('remote').rowBased, true)
+  assert.equal(byName('bundled').enabled, false)
+  assert.equal(byName('bundled').status.code, 'disabled')
+  assert.equal(byName('bundled').inherited, true)
+  assert.equal(byName('managed').rowBased, false)
+  assert.equal(byName('managed').status.code, 'connecting')
+  assert.equal(byName('managed').revision, snapshot.revision)
+
+  const edit = await manager.rawEntryForEdit('dbx')
+  assert.equal(edit.rowBased, true)
+  assert.equal(edit.revision, byName('dbx').revision)
+  assert.deepEqual(edit.entry, {
+    transport: 'stdio', command: 'node', args: ['dbx.mjs'], toolLoading: 'on-demand', enabled: true,
+  })
+  const bundledEdit = await manager.rawEntryForEdit('bundled')
+  assert.equal(bundledEdit.entry.enabled, false)
+
+  const updated = await manager.putServer('dbx', { ...edit.entry, args: ['dbx-next.mjs'] }, edit.revision)
+  const dbx = updated.servers.find(server => server.name === 'dbx')
+  assert.deepEqual(harness.state().find(row => row.entry.options.id === 'mcp-dbx').entry.options.config, {
+    serverName: 'dbx', transport: 'stdio', command: 'node', args: ['dbx-next.mjs'], toolLoading: 'on-demand',
+  })
+  assert.equal(dbx.enabled, true)
+  assert.equal(harness.calls.switches.length, 0)
+  await assert.rejects(() => manager.putServer('dbx', edit.entry, edit.revision), /已被其他操作修改/)
+  await assert.rejects(() => manager.putServer('dbx', { transport: 'stdio', command: '' }, dbx.revision), /非空的 command/)
+  assert.equal(harness.calls.editRow, 1)
+
+  const disabled = await manager.toggleServer('dbx', false, dbx.revision)
+  assert.deepEqual(harness.calls.switches, [{ entryId: 'include:mcp-dbx', enabled: false }])
+  assert.equal(disabled.servers.find(server => server.name === 'dbx').enabled, false)
+  assert.equal(disabled.servers.find(server => server.name === 'dbx').status.code, 'disabled')
+  await assert.rejects(() => manager.toggleServer('dbx', true, dbx.revision), /已被其他操作修改/)
+  await assert.rejects(() => manager.deleteServer('bundled', disabled.revision), error => error.code === 'INHERITED_SERVER')
+  const enabled = await manager.toggleServer('dbx', true, disabled.servers.find(server => server.name === 'dbx').revision)
+  assert.equal(enabled.servers.find(server => server.name === 'dbx').enabled, true)
+  assert.equal(harness.calls.switches.at(-1).enabled, true)
+
+  const afterDelete = await manager.deleteServer('dbx', enabled.servers.find(server => server.name === 'dbx').revision)
+  assert.equal(afterDelete.servers.some(server => server.name === 'dbx'), false)
+  assert.equal(harness.state().some(row => row.entry.options.id === 'mcp-dbx'), false)
+  assert.equal(harness.calls.remove, 1)
+  await assert.rejects(() => manager.rawEntryForEdit('dbx'), /不存在或不可编辑/)
+})
+
+test('GlobalMcpManager keeps row enablement in sync and surfaces switch failures', async () => {
+  const harness = createRowHarness({
+    rows: [{
+      id: 'mcp-dbx',
+      name: '@deepseek-ai/dsh-mcp-client',
+      config: { serverName: 'dbx', transport: 'stdio', command: 'node', args: ['dbx.mjs'] },
+      disabled: true,
+      fiber: false,
+    }],
+  })
+  const manager = new GlobalMcpManager(rowGlobalContext(harness))
+  const edit = await manager.rawEntryForEdit('dbx')
+  assert.equal(edit.entry.enabled, false)
+  const snapshot = await manager.snapshot()
+  assert.equal(snapshot.servers[0].enabled, false)
+  assert.equal(snapshot.servers[0].status.code, 'disabled')
+
+  const enabled = await manager.putServer('dbx', { ...edit.entry, enabled: true, args: ['next.mjs'] }, edit.revision)
+  assert.deepEqual(harness.calls.switches, [{ entryId: 'include:mcp-dbx', enabled: true }])
+  assert.deepEqual(harness.state()[0].entry.options.config, {
+    serverName: 'dbx', transport: 'stdio', command: 'node', args: ['next.mjs'],
+  })
+  assert.equal(enabled.servers[0].enabled, true)
+
+  const failing = new GlobalMcpManager(rowGlobalContext(createRowHarness({
+    rows: [{ id: 'mcp-dbx', name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'dbx', transport: 'stdio', command: 'node' } }],
+    switchResult: { application: 'failed', error: { code: 'plugin-refused', diagnostic: 'startup failed' } },
+  })))
+  const failingSnapshot = await failing.snapshot()
+  await assert.rejects(
+    () => failing.toggleServer('dbx', false, failingSnapshot.servers[0].revision),
+    error => error.code === 'ROW_TOGGLE_FAILED' && /startup failed/.test(error.message),
+  )
+
+  const missingManager = createRowHarness({
+    rows: [{ id: 'mcp-dbx', name: '@deepseek-ai/dsh-mcp-client', config: { serverName: 'dbx', transport: 'stdio', command: 'node' } }],
+  })
+  const context = rowGlobalContext(missingManager)
+  const withoutPlugins = new GlobalMcpManager({
+    get(name) {
+      if (name === 'pluginManager') return undefined
+      return context.get(name)
+    },
+  })
+  const current = await withoutPlugins.snapshot()
+  await assert.rejects(
+    () => withoutPlugins.toggleServer('dbx', false, current.servers[0].revision),
+    error => error.code === 'ROW_MANAGER_UNAVAILABLE',
+  )
+})
+
+test('GlobalMcpManager toggles settings-managed servers through the native settings document', async () => {
+  const harness = createSettingsHarness({
+    user: { alpha: { transport: 'stdio', command: 'node', args: ['one.mjs'], enabled: true, toolLoading: 'eager' } },
+  })
+  const manager = new GlobalMcpManager(globalManagerContext(harness.settings))
+  const before = await manager.snapshot()
+  const toggled = await manager.toggleServer('alpha', false, before.revision)
+  assert.equal(toggled.revision, before.revision + 1)
+  assert.equal(toggled.servers[0].enabled, false)
+  assert.equal(harness.state().user.alpha.args[0], 'one.mjs')
+  await assert.rejects(() => manager.toggleServer('alpha', true, before.revision), /已被其他操作修改/)
+  await assert.rejects(() => manager.toggleServer('missing', true, toggled.revision), /不存在或不可编辑/)
+})

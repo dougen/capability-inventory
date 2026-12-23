@@ -5,11 +5,16 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const instrumented = source.replace(
   '    return plugin',
-  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api } }',
+  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api } }',
 )
 assert.notEqual(instrumented, source)
 
 let activeHooks = null
+const codeWindow = {
+  confirm: () => true,
+  addEventListener() {},
+  removeEventListener() {},
+}
 
 function createElement(type, props, ...children) {
   return { type, props: props || {}, children }
@@ -137,8 +142,9 @@ function loadTestExports() {
         })
       },
     },
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(...args) { return codeWindow.addEventListener(...args) },
+    removeEventListener(...args) { return codeWindow.removeEventListener(...args) },
+    confirm(...args) { return codeWindow.confirm(...args) },
   })
   assert.equal(loaded, undefined)
   assert.ok(plugin?.testExports)
@@ -146,7 +152,7 @@ function loadTestExports() {
 }
 
 const {
-  Dialog, KeyValueRows, ServerEditor, McpManagerCard, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api,
+  Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api,
 } = loadTestExports()
 const labels = new Proxy({}, { get: (_target, property) => String(property) })
 
@@ -319,8 +325,48 @@ test('Global MCP cards disable deletion only for inherited servers', () => {
     assert.ok(remove)
     assert.equal(Boolean(remove.props.disabled), false)
     assert.equal(find(custom.tree, node => node.props.className === 'ci-inherited-note'), undefined)
+    assert.ok(find(custom.tree, node => node.props.className === 'ci-tool-disclosure ci-tool-placeholder'))
   } finally {
     custom.unmount()
+  }
+})
+
+test('disabled MCP servers still count in MCP tabs and subtabs', () => {
+  const server = name => ({
+    name, enabled: false, valid: true, authorized: true,
+    status: { code: 'disabled' }, tools: [], toolLoading: 'eager',
+    inherited: false, rowBased: true, revision: `rev-${name}`,
+  })
+  const view = createRuntime(InventoryTabs, {
+    snapshot: {
+      kind: 'session',
+      sessionId: 'session-1',
+      globalMcp: { revision: 0, servers: [server('dbx'), server('rea')], error: null },
+      projectMcp: { revision: 'p1', projectRoot: '/project', servers: [] },
+      groups: [{ id: 'mcp', items: [] }],
+    },
+    t: labels,
+    renderGlobalMcp: () => null,
+    renderProject: () => null,
+    onRefresh() {},
+  })
+  try {
+    const topTabs = walk(view.tree).filter(node => node.type === 'button'
+      && String(node.props.className).includes('ci-kind-tab'))
+    const mcpTab = topTabs.find(node => walk(node).some(child => child.children.includes('mcpGroup')))
+    assert.ok(mcpTab)
+    assert.ok(walk(mcpTab).some(node => node.type === 'span' && node.children.includes('2')))
+    const switchNode = walk(view.tree).find(node => typeof node.type === 'function'
+      && node.type.name === 'GroupSwitch' && node.props.scope === 'mcp')
+    assert.ok(switchNode)
+    const globalGroup = switchNode.props.groups.find(group => group.id === 'global')
+    const projectGroup = switchNode.props.groups.find(group => group.id === 'project')
+    assert.equal(globalGroup.count, 2)
+    assert.deepEqual(globalGroup.filterNames.sort(), ['dbx', 'rea'])
+    assert.equal(projectGroup.count, 0)
+    assert.deepEqual(projectGroup.filterNames, [])
+  } finally {
+    view.unmount()
   }
 })
 
@@ -896,6 +942,65 @@ test('global MCP snapshot errors are shown and disable adding servers', () => {
     assert.equal(find(view.tree, node => node.props.className === 'ci-empty' && node.children.includes('empty')), undefined)
   } finally {
     view.unmount()
+  }
+})
+
+test('global MCP row cards toggle and delete with the row revision', async () => {
+  const previousFetch = globalThis.fetch
+  const requests = []
+  let refreshes = 0
+  codeWindow.confirm = () => true
+  globalThis.fetch = async (url, options = {}) => {
+    requests.push({
+      url,
+      method: options.method || 'GET',
+      body: options.body ? JSON.parse(options.body) : undefined,
+    })
+    return okResponse({ snapshot: {} })
+  }
+  try {
+    const view = createRuntime(McpManagerCard, {
+      scope: 'global',
+      data: {
+        revision: 7,
+        servers: [{
+          name: 'dbx', enabled: true, valid: true, authorized: true,
+          status: { code: 'connected' }, tools: [], toolLoading: 'eager',
+          inherited: false, rowBased: true, revision: 'row-rev-1',
+        }],
+      },
+      t: labels,
+      refresh() { refreshes += 1 },
+      inventory: [],
+      query: '',
+    })
+    try {
+      const toggle = find(view.tree, node => node.props.role === 'switch')
+      assert.ok(toggle)
+      toggle.props.onClick()
+      await flushAsync()
+      const remove = find(view.tree, node => node.type === 'button' && node.children.includes('delete'))
+      assert.ok(remove)
+      remove.props.onClick()
+      await flushAsync()
+      assert.deepEqual(requests, [
+        {
+          url: '/api/capability-inventory/global-mcp/toggle/dbx',
+          method: 'POST',
+          body: { enabled: false, expectedRevision: 'row-rev-1' },
+        },
+        {
+          url: '/api/capability-inventory/global-mcp/servers/dbx',
+          method: 'DELETE',
+          body: { expectedRevision: 'row-rev-1' },
+        },
+      ])
+      assert.equal(refreshes, 2)
+    } finally {
+      view.unmount()
+    }
+  } finally {
+    globalThis.fetch = previousFetch
   }
 })
 

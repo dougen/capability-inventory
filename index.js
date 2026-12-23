@@ -168,6 +168,11 @@ export async function apply(ctx) {
           const snapshot = await globalMcp.putServer(parts[2], body.entry, body.expectedRevision)
           return sendJson(res, 200, { ok: true, data: { snapshot } })
         }
+        if (method === 'POST' && action === 'toggle' && parts.length === 3) {
+          const body = await readBody(req)
+          const snapshot = await globalMcp.toggleServer(parts[2], body?.enabled, body?.expectedRevision)
+          return sendJson(res, 200, { ok: true, data: { snapshot } })
+        }
         if (method === 'DELETE' && action === 'servers' && parts.length === 3) {
           const body = await readBody(req)
           const snapshot = await globalMcp.deleteServer(parts[2], body.expectedRevision ?? url.searchParams.get('revision') ?? undefined)

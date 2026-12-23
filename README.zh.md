@@ -69,6 +69,8 @@ Skill 分为全局和项目两组，关闭只让 Skill 对模型不可见，不�
 
 全局 MCP 对所有会话生效。可以添加、编辑、启用、停用和删除 MCP 服务，填写名称、本地命令或 HTTP 地址、参数、环境变量、请求头、超时和工具加载方式，也可以直接编辑 JSON。
 
+全局卡片同时列出两类配置：通过表单添加或编辑的 server 保存在 DSH Settings 的 `mcp-manager` 配置中；profile 的 `cordis.patch.yml` 中已声明的 MCP 配置行（包括 `@deepseek-ai/dsh-mcp-manager/server` 行和 `@deepseek-ai/dsh-mcp-client` 行）也会出现在全局卡片中，并提供相同的启用、停用、编辑和删除操作。
+
 连接、重连和账号授权由 DSH 负责。来自上层配置的继承条目可以编辑或停用，但不能在这里删除。
 
 ### 管理项目 MCP
@@ -91,6 +93,6 @@ Skill 分为全局和项目两组，关闭只让 Skill 对模型不可见，不�
 
 - 当前 DSH 配置下的 `data/capability-inventory/config.json`：工具和 Skill 开关、项目 MCP 的授权记录。
 - 项目根目录的 `.dsh/mcp.json`：项目 MCP 定义。
-- 全局 MCP：通过 DSH 设置写入当前配置的 `cordis.patch.yml`，由 DSH 统一管理。
+- 全局 MCP：通过表单新增或编辑的 Settings 条目写入当前配置的 `cordis.patch.yml`；直接在该文件中声明的 MCP 配置行就地编辑、启停或删除。连接由 DSH 统一管理。
 
 卸载插件后不再过滤工具和 Skill，也会停止项目 MCP 连接；项目里的 `.dsh/mcp.json` 会保留。
