@@ -1,13 +1,18 @@
 import { createHash } from 'node:crypto'
 import {
-  SERVER_NAME_PATTERN,
   errorMessage,
   isRecord,
   stableStringify,
 } from './util.js'
+import {
+  hostTools,
+  managedServers,
+  mapManagedStatus,
+  mcpToolNames,
+} from './mcp-shared.js'
+import { validateMcpServerEntry } from './mcp-config.js'
 
 const SETTINGS_NAMESPACE = 'mcp-manager'
-const MCP_PREFIX = 'mcp__'
 const MANAGER_ROW_PLUGIN = '@deepseek-ai/dsh-mcp-manager/server'
 const CLIENT_ROW_PLUGIN = '@deepseek-ai/dsh-mcp-client'
 const ROW_PLUGINS = new Set([MANAGER_ROW_PLUGIN, CLIENT_ROW_PLUGIN])
@@ -41,49 +46,10 @@ function settingsService(ctx) {
   return settings
 }
 
-function managedServers(ctx) {
-  try {
-    const list = ctx.get('mcpManager')?.list?.()
-    return Array.isArray(list) ? list : []
-  } catch {
-    return []
-  }
-}
-
-function hostTools(ctx) {
-  try {
-    return [...(ctx.get('tools')?.getAll?.() ?? [])]
-  } catch {
-    return []
-  }
-}
-
-function mapManagedStatus(status) {
-  switch (status?.state) {
-    case 'connected': return 'connected'
-    case 'connecting':
-    case 'reconnecting': return 'connecting'
-    case 'disabled': return 'disabled'
-    case 'waiting-authorization': return 'pending-auth'
-    case 'disconnected':
-    case 'closed': return 'disconnected'
-    case 'failed':
-    case 'waiting-credentials':
-    default: return 'failed'
-  }
-}
-
 function statusForEntry(entry, view) {
   if (entry.enabled === false) return { code: 'disabled' }
   if (!view) return { code: 'connecting' }
   return { code: mapManagedStatus(view.status) }
-}
-
-function mcpToolNames(tools, serverName) {
-  return tools
-    .filter(tool => typeof tool.name === 'string' && tool.name.startsWith(`${MCP_PREFIX}${serverName}__`))
-    .map(tool => tool.name)
-    .sort()
 }
 
 function serverEntries(value) {
@@ -118,14 +84,17 @@ function rowDisabled(row) {
   }
 }
 
-function rowRevision(row) {
-  const id = row.entry.options.id
+function rowRevisionOf(id, name, config, disabled) {
   return createHash('sha256').update(stableStringify({
     id,
-    name: row.entry.options.name,
-    config: row.entry.options.config ?? {},
-    disabled: rowDisabled(row),
+    name,
+    config: config ?? {},
+    disabled,
   })).digest('hex').slice(0, 32)
+}
+
+function rowRevision(row) {
+  return rowRevisionOf(row.entry.options.id, row.entry.options.name, row.entry.options.config, rowDisabled(row))
 }
 
 function configuredRows(ctx) {
@@ -154,7 +123,7 @@ function rowStatus(row, name, view, tools) {
     return { code: view ? mapManagedStatus(view.status) : 'failed' }
   }
   if (mcpToolNames(tools, name).length > 0) return { code: 'connected' }
-  return { code: row.entry.fiber ? 'connecting' : 'failed' }
+  return { code: row.entry.fiber ? 'unknown' : 'failed' }
 }
 
 function rowToggleError(result) {
@@ -168,57 +137,8 @@ function rowToggleError(result) {
 }
 
 export function validateGlobalServerEntry(ctx, name, entry) {
-  if (!SERVER_NAME_PATTERN.test(name)) {
-    return { ok: false, error: '名称只能包含字母、数字、下划线和连字符，长度 1–32。' }
-  }
-  if (!isRecord(entry)) return { ok: false, error: '配置必须是 JSON 对象。' }
-  if (entry.enabled !== undefined && typeof entry.enabled !== 'boolean') {
-    return { ok: false, error: 'enabled 必须是布尔值。' }
-  }
-  if (entry.transport !== 'stdio' && entry.transport !== 'streamable-http') {
-    const actual = entry.transport === undefined ? '未设置' : JSON.stringify(entry.transport)
-    return { ok: false, error: `transport 必须是 "stdio" 或 "streamable-http"（当前为 ${actual}）。` }
-  }
-  if (entry.transport === 'stdio') {
-    if (typeof entry.command !== 'string' || !entry.command.trim()) {
-      return { ok: false, error: 'stdio 配置需要非空的 command。' }
-    }
-    if (entry.args !== undefined && (!Array.isArray(entry.args) || entry.args.some(value => typeof value !== 'string'))) {
-      return { ok: false, error: 'args 必须是字符串数组。' }
-    }
-    if (entry.env !== undefined && (!isRecord(entry.env) || Object.values(entry.env).some(value => typeof value !== 'string'))) {
-      return { ok: false, error: 'env 必须是字符串映射。' }
-    }
-    if (entry.cwd !== undefined && typeof entry.cwd !== 'string') {
-      return { ok: false, error: 'cwd 必须是字符串。' }
-    }
-  } else {
-    if (typeof entry.url !== 'string' || !entry.url.trim()) {
-      return { ok: false, error: 'streamable-http 配置需要非空的 url。' }
-    }
-    if (entry.headers !== undefined && (!isRecord(entry.headers) || Object.values(entry.headers).some(value => typeof value !== 'string'))) {
-      return { ok: false, error: 'headers 必须是字符串映射。' }
-    }
-  }
-  for (const key of ['startupTimeoutMs', 'toolCallTimeoutMs', 'closeTimeoutMs']) {
-    if (entry[key] !== undefined && (!Number.isFinite(entry[key]) || entry[key] <= 0)) {
-      return { ok: false, error: `${key} 必须是正数。` }
-    }
-  }
-  if (entry.toolLoading !== undefined && entry.toolLoading !== 'eager' && entry.toolLoading !== 'on-demand') {
-    return { ok: false, error: `toolLoading 必须是 "eager" 或 "on-demand"（当前为 ${JSON.stringify(entry.toolLoading)}）。` }
-  }
-  const host = ctx?.get?.('mcpClientHost')
-  if (host?.validate) {
-    const config = { ...entry }
-    delete config.enabled
-    try {
-      host.validate({ ...config, serverName: name }, ['servers', name])
-    } catch (error) {
-      return { ok: false, error: errorMessage(error) }
-    }
-  }
-  return { ok: true, config: entry, enabled: entry.enabled !== false }
+  const result = validateMcpServerEntry(ctx, name, entry, { pathPrefix: ['servers'], scope: 'global' })
+  return result.ok ? { ok: true, config: entry, enabled: result.enabled } : result
 }
 
 /**
@@ -376,11 +296,13 @@ export class GlobalMcpManager {
     let stale = false
     try {
       await editor.editRow(item.entry, (current) => {
-        const currentRow = {
-          ...item,
-          entry: { ...item.entry, options: { ...item.entry.options, config: current } },
-        }
-        if (rowRevision(currentRow) !== expected) {
+        const currentRevision = rowRevisionOf(
+          item.entry.options.id,
+          item.entry.options.name,
+          current,
+          rowDisabled(item),
+        )
+        if (currentRevision !== expected) {
           stale = true
           throw conflictError()
         }

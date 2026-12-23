@@ -7,7 +7,8 @@ import path from 'node:path'
 import { dshHomeRoot, fingerprintConfig, projectRootFor, resolveDisplayedPath, stableStringify } from '../src/util.js'
 import { TrustStore } from '../src/trust.js'
 import { SkillAccess } from '../src/skill-settings.js'
-import { GlobalMcpManager } from '../src/global-mcp.js'
+import { GlobalMcpManager, validateGlobalServerEntry } from '../src/global-mcp.js'
+import { mapManagedStatus } from '../src/mcp-shared.js'
 import {
   deleteProjectServer,
   publicConfigSummary,
@@ -492,15 +493,26 @@ test('GlobalMcpManager protects inherited entries from deletion while editing ta
   await assert.rejects(() => manager.rawEntryForEdit('__proto__'), /不存在或不可编辑/)
 })
 
+function createRowEntry({ id, name, config, disabled = false, fiber = true }) {
+  const entry = Object.create({
+    get disabled() { return this.options.disabled === true },
+  })
+  entry.id = `include:${id}`
+  entry.options = { id, name, config: structuredClone(config), disabled }
+  if (fiber) entry.fiber = {}
+  return entry
+}
+
 function createRowHarness({ rows = [], base = {}, user = {}, switchResult = { application: 'applied' } } = {}) {
   const settingsHarness = createSettingsHarness({ base, user })
   const state = rows.map(row => ({
-    entry: {
-      id: `include:${row.id}`,
-      options: { id: row.id, name: row.name, config: structuredClone(row.config) },
+    entry: createRowEntry({
+      id: row.id,
+      name: row.name,
+      config: row.config,
       disabled: row.disabled === true,
-      fiber: row.fiber === false ? undefined : {},
-    },
+      fiber: row.fiber !== false,
+    }),
     inserted: row.inserted !== false,
   }))
   const calls = { editRow: 0, remove: 0, switches: [] }
@@ -512,10 +524,13 @@ function createRowHarness({ rows = [], base = {}, user = {}, switchResult = { ap
       if (!row) throw new Error('Configuration entry is no longer available')
       const current = structuredClone(row.entry.options.config ?? {})
       const next = change(current, {})
-      row.entry = {
-        ...row.entry,
-        options: { ...row.entry.options, config: structuredClone(next) },
-      }
+      row.entry = createRowEntry({
+        id: row.entry.options.id,
+        name: row.entry.options.name,
+        config: next,
+        disabled: row.entry.options.disabled === true,
+        fiber: Boolean(row.entry.fiber),
+      })
     },
     async remove(entry) {
       calls.remove += 1
@@ -530,7 +545,15 @@ function createRowHarness({ rows = [], base = {}, user = {}, switchResult = { ap
       calls.switches.push({ entryId, enabled })
       const row = state.find(item => item.entry.id === entryId)
       if (!row) throw new Error('unknown plugin')
-      if (switchResult.application === 'applied') row.entry = { ...row.entry, disabled: !enabled }
+      if (switchResult.application === 'applied') {
+        row.entry = createRowEntry({
+          id: row.entry.options.id,
+          name: row.entry.options.name,
+          config: row.entry.options.config,
+          disabled: !enabled,
+          fiber: Boolean(row.entry.fiber),
+        })
+      }
       return switchResult
     },
   }
@@ -570,6 +593,11 @@ test('GlobalMcpManager lists and manages MCP rows declared in the profile compos
         inserted: false,
         disabled: true,
       },
+      {
+        id: 'mcp-pending',
+        name: '@deepseek-ai/dsh-mcp-client',
+        config: { serverName: 'pending', transport: 'stdio', command: 'node' },
+      },
     ],
     base: { inherited: { transport: 'stdio', command: 'node', enabled: true } },
     user: { managed: { transport: 'stdio', command: 'node', enabled: true } },
@@ -590,7 +618,7 @@ test('GlobalMcpManager lists and manages MCP rows declared in the profile compos
   const manager = new GlobalMcpManager(ctx)
   const snapshot = await manager.snapshot()
   const byName = name => snapshot.servers.find(server => server.name === name)
-  assert.deepEqual(snapshot.servers.map(server => server.name).sort(), ['bundled', 'dbx', 'inherited', 'managed', 'remote'])
+  assert.deepEqual(snapshot.servers.map(server => server.name).sort(), ['bundled', 'dbx', 'inherited', 'managed', 'pending', 'remote'])
   assert.equal(byName('dbx').rowBased, true)
   assert.equal(byName('dbx').status.code, 'connected')
   assert.equal(byName('dbx').toolLoading, 'on-demand')
@@ -604,6 +632,8 @@ test('GlobalMcpManager lists and manages MCP rows declared in the profile compos
   assert.equal(byName('bundled').enabled, false)
   assert.equal(byName('bundled').status.code, 'disabled')
   assert.equal(byName('bundled').inherited, true)
+  assert.equal(byName('pending').status.code, 'unknown')
+  assert.equal(byName('pending').tools.length, 0)
   assert.equal(byName('managed').rowBased, false)
   assert.equal(byName('managed').status.code, 'connecting')
   assert.equal(byName('managed').revision, snapshot.revision)
@@ -643,6 +673,21 @@ test('GlobalMcpManager lists and manages MCP rows declared in the profile compos
   assert.equal(harness.state().some(row => row.entry.options.id === 'mcp-dbx'), false)
   assert.equal(harness.calls.remove, 1)
   await assert.rejects(() => manager.rawEntryForEdit('dbx'), /不存在或不可编辑/)
+})
+
+test('managed MCP status maps reconnecting to connecting', () => {
+  assert.equal(mapManagedStatus({ state: 'reconnecting', attempt: 1 }), 'connecting')
+  assert.equal(mapManagedStatus({ state: 'connecting', attempt: 0 }), 'connecting')
+  assert.equal(mapManagedStatus({ state: 'failed', reason: 'gave-up' }), 'failed')
+})
+
+test('global and project validation share common rules with their own OAuth policy', () => {
+  const ctx = { get: () => undefined }
+  assert.equal(validateGlobalServerEntry(ctx, 'ok', { transport: 'stdio', command: 'node', enabled: false }).ok, true)
+  assert.equal(validateGlobalServerEntry(ctx, 'ok', { transport: 'stdio', command: 'node', oauth: {} }).ok, false)
+  assert.equal(validateGlobalServerEntry(ctx, 'ok', { transport: 'streamable-http', url: 'http://x', oauth: {} }).ok, true)
+  assert.equal(validateServerEntry(ctx, 'ok', { transport: 'streamable-http', url: 'http://x', oauth: {} }).ok, false)
+  assert.equal(validateServerEntry(ctx, 'ok', { transport: 'stdio', command: 'node', cwd: 42 }).ok, false)
 })
 
 test('GlobalMcpManager keeps row enablement in sync and surfaces switch failures', async () => {

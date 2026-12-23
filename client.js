@@ -20,7 +20,7 @@ window.__ModuleLoader__.load({
         globalMcp: '全局 MCP', globalMcpSub: '由 DSH 原生 mcp-manager 管理，对所有会话生效。',
         globalMcpSource: 'DSH 全局配置', globalEditTitleNew: '添加全局 MCP server', globalEditTitle: '编辑全局 MCP server',
         globalDeleteConfirm: '删除后将移除这个全局 MCP server 并断开连接。是否继续？',
-        inheritedServer: '继承配置，不可删除',
+        inheritedServer: '继承配置',
         inheritedServerHint: '该 server 来自宿主继承配置，无法在此删除；可通过开关将其停用。',
         currentProject: '当前项目',
         projectMcp: '项目 MCP', projectMcpSub: '配置保存在项目根的 .dsh/mcp.json；仅当前会话所属项目可编辑。',
@@ -36,7 +36,7 @@ window.__ModuleLoader__.load({
         copyFromExisting: '从已有 MCP 复制', copyLead: '选择其他项目中已配置的 MCP server，复制到当前项目并自动授权该配置。',
         copyConfirm: '复制到当前项目', copySourceList: '其他项目的 MCP', copyFromProject: '来自项目', copyNoSources: '其他项目还没有配置项目级 MCP。',
         copyConflict: '当前项目已存在同名 server', copyInvalid: '源项目配置无效',
-        revoke: '撤销授权', enable: '启用', disable: '停用', cancel: '取消', save: '保存', back: '返回',
+        revoke: '撤销', enable: '启用', disable: '停用', cancel: '取消', save: '保存', back: '返回',
         enableSkill: '开启 Skill', disableSkill: '关闭 Skill', globallyDisabled: '全局已停用', actionFailed: '操作失败',
         skillSettingsError: 'Skill 配置读取失败',
         authTitle: '授权项目 MCP server', authBody: '授权后，这个配置会在当前项目内启动，并仅向属于该项目的会话提供工具。外部修改配置后需要重新授权。',
@@ -67,6 +67,7 @@ window.__ModuleLoader__.load({
           registered: '已注册', active: '已生效', 'user-only': '仅用户可调用', 'not-injected': '未注入模型',
           connected: '已连接', connecting: '连接中', disconnected: '已断开', failed: '失败', disabled: '已停用',
           'pending-auth': '待授权', invalid: '配置无效', 'file-error': '文件错误', overridden: '被项目覆盖',
+          unknown: '状态未知',
           'waiting-session': '等待会话启动',
           visible: '已可见', unavailable: '不可见', present: '文件存在', absent: '未找到', injected: '已注入',
           unloaded: '按需未加载',
@@ -86,11 +87,11 @@ window.__ModuleLoader__.load({
         globalMcp: 'Global MCP', globalMcpSub: 'Managed by DSH’s native mcp-manager and shared by all sessions.',
         globalMcpSource: 'DSH global config', globalEditTitleNew: 'Add global MCP server', globalEditTitle: 'Edit global MCP server',
         globalDeleteConfirm: 'Deleting removes this global MCP server and disconnects it. Continue?',
-        inheritedServer: 'Inherited; cannot delete',
+        inheritedServer: 'Inherited',
         inheritedServerHint: 'This server comes from inherited host configuration and cannot be deleted here; use the switch to disable it.',
         currentProject: 'Current project',
         projectMcp: 'Project MCP', projectMcpSub: 'Stored at the project root in .dsh/mcp.json; editable only for the current session’s project.',
-        addServer: 'Add server', edit: 'Edit', delete: 'Delete', authorize: 'Authorization required · Review and authorize', authorizeShort: 'Authorize',
+        addServer: 'Add', edit: 'Edit', delete: 'Delete', authorize: 'Authorization required · Review and authorize', authorizeShort: 'Allow',
         view: 'View', undo: 'Undo', clear: 'Clear', agentsFileContent: 'AGENTS.md content', injectionContent: 'Injected content', wrapLines: 'Wrap lines',
         close: 'Close', invalidJson: 'Invalid JSON',
         skillViewTitle: 'View skill', skillContentLabel: 'Skill prompt content', skillContentEmpty: 'This skill has no body content to display.',
@@ -99,10 +100,10 @@ window.__ModuleLoader__.load({
         clearConfirmTitle: 'Confirm clearing AGENTS.md', clearConfirm: 'The empty file is written after you save. Continue clearing?', clearConfirmAction: 'Clear',
         enableAgent: 'Enable AGENTS.md', disableAgent: 'Disable AGENTS.md',
         enableTool: 'Enable tool', disableTool: 'Disable tool',
-        copyFromExisting: 'Copy from existing MCP', copyLead: 'Choose an MCP server configured in another project to copy into this project and authorize automatically.',
+        copyFromExisting: 'Copy MCP', copyLead: 'Choose an MCP server configured in another project to copy into this project and authorize automatically.',
         copyConfirm: 'Copy to this project', copySourceList: 'MCP servers in other projects', copyFromProject: 'From project', copyNoSources: 'No other projects have project MCP servers configured.',
         copyConflict: 'This project already has a server with this name', copyInvalid: 'Invalid source project configuration',
-        revoke: 'Revoke', enable: 'Enable', disable: 'Disable', cancel: 'Cancel', save: 'Save', back: 'Back',
+        revoke: 'Undo', enable: 'Enable', disable: 'Disable', cancel: 'Cancel', save: 'Save', back: 'Back',
         enableSkill: 'Enable skill', disableSkill: 'Disable skill', globallyDisabled: 'Disabled globally', actionFailed: 'Action failed',
         skillSettingsError: 'Failed to read skill settings',
         authTitle: 'Authorize project MCP server', authBody: 'Once authorized, this configuration starts inside the current project and exposes tools only to sessions in that project. External config changes require authorization again.',
@@ -113,7 +114,7 @@ window.__ModuleLoader__.load({
         transport: 'Transport', command: 'Command', args: 'Arguments (one per line)', cwd: 'Working directory', url: 'URL',
         env: 'Environment', headers: 'Headers', addRow: 'Add row', key: 'Key', value: 'Value', removeRow: 'Remove',
         toolLoading: 'Tool loading', defaultValue: 'Default', onDemand: 'On demand', eager: 'Eager',
-        loadingOnDemand: 'On demand',
+        loadingOnDemand: 'Lazy',
         startupTimeout: 'Startup timeout (ms)', callTimeout: 'Call timeout (ms)', simpleTab: 'Form', advancedTab: 'Advanced',
         advancedNote: 'Advanced JSON shows the server’s raw configuration, including literal credentials. Do not edit on a shared screen.',
         saveError: 'Save failed', loadingConfig: 'Loading configuration…', toolsGroup: 'Tools', basicGroup: 'Built-in',
@@ -134,6 +135,7 @@ window.__ModuleLoader__.load({
           registered: 'Registered', active: 'Active', 'user-only': 'User-invocable only', 'not-injected': 'Not injected into model',
           connected: 'Connected', connecting: 'Connecting', disconnected: 'Disconnected', failed: 'Failed', disabled: 'Disabled',
           'pending-auth': 'Authorization required', invalid: 'Invalid configuration', 'file-error': 'File error',
+          unknown: 'Status unknown',
           overridden: 'Overridden by project', 'waiting-session': 'Waiting for session', visible: 'Visible', unavailable: 'Not visible', present: 'File exists',
           unloaded: 'Not loaded (on-demand)',
           absent: 'Not found', injected: 'Injected', 'changed-disk': 'Changed on disk, not re-injected',
@@ -291,9 +293,21 @@ window.__ModuleLoader__.load({
         h('span', { className: 'ci-dot', 'aria-hidden': true }), text)
     }
 
+    function Switch({ checked, disabled, title, label, onClick }) {
+      return h('button', {
+        type: 'button',
+        role: 'switch',
+        className: `ci-switch${checked ? ' ci-switch-on' : ''}`,
+        'aria-checked': checked === true,
+        'aria-label': label ?? title,
+        title,
+        disabled: disabled === true,
+        onClick,
+      }, h('span', { className: 'ci-switch-thumb', 'aria-hidden': true }))
+    }
+
     function ItemCard({ item, t, onToggleSkill, onToggleTool, onView }) {
       const [busy, setBusy] = useState(false)
-      const detail = detailLabel(t, item.statusDetail)
       const source = sourceLabel(t, item)
       const isTool = item.toggleScope === 'tool'
       const toggleable = isTool
@@ -320,22 +334,18 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => onView(item) }, t.view))
         : null
       const switchEl = toggleable
-        ? h('button', {
-          type: 'button',
-          role: 'switch',
-          className: `ci-switch${item.enabled ? ' ci-switch-on' : ''}`,
-          'aria-checked': item.enabled === true,
-          'aria-label': `${item.name}：${switchTitle}`,
-          title: switchTitle,
+        ? h(Switch, {
+          checked: item.enabled === true,
           disabled: busy || lockedByGlobal,
+          title: switchTitle,
+          label: `${item.name}：${switchTitle}`,
           onClick: toggle,
-        }, h('span', { className: 'ci-switch-thumb', 'aria-hidden': true }))
+        })
         : null
       return h('li', { className: `ci-item-card${onView ? ' ci-other-card' : ''}` },
         h('div', { className: 'ci-item-head' },
           h('span', { className: 'ci-item-title', title: item.name }, item.name),
           switchEl ? h('div', { className: 'ci-item-head-tools' }, badge, switchEl) : badge),
-        detail ? h('span', { className: 'ci-item-detail' }, detail) : null,
         viewEl,
         sourceEl,
       )
@@ -343,16 +353,24 @@ window.__ModuleLoader__.load({
 
     function ToolDisclosure({ tools, t }) {
       const [open, setOpen] = useState(false)
-      return h('div', { className: 'ci-tool-disclosure' },
-        h('button', {
-          type: 'button',
-          className: 'ci-collapse-btn',
-          'aria-expanded': open,
-          onClick: () => setOpen(value => !value),
-        },
-        h('span', { className: `ci-caret${open ? ' ci-caret-open' : ''}`, 'aria-hidden': true }, '▸'),
-        `${open ? t.collapseTools : t.expandTools} (${tools.length})`),
-        open
+      const placeholder = tools.length === 0
+      const caret = h('span', { className: `ci-caret${!placeholder && open ? ' ci-caret-open' : ''}`, 'aria-hidden': true }, '▸')
+      const label = placeholder
+        ? `${t.expandTools} (0)`
+        : `${open ? t.collapseTools : t.expandTools} (${tools.length})`
+      return h('div', {
+        className: `ci-tool-disclosure${placeholder ? ' ci-tool-placeholder' : ''}`,
+        'aria-hidden': placeholder || undefined,
+      },
+        placeholder
+          ? h('span', { className: 'ci-collapse-btn' }, caret, label)
+          : h('button', {
+            type: 'button',
+            className: 'ci-collapse-btn',
+            'aria-expanded': open,
+            onClick: () => setOpen(value => !value),
+          }, caret, label),
+        !placeholder && open
           ? h('ul', { className: 'ci-tools', tabIndex: 0, 'aria-label': `${t.serverTools} (${tools.length})` }, tools.map(tool =>
             h('li', { key: tool.name, className: 'ci-tool' },
               h('span', { className: 'ci-tool-name', title: tool.name }, tool.name))))
@@ -386,16 +404,13 @@ window.__ModuleLoader__.load({
           h('div', { className: 'ci-item-head-tools' },
             h(Badge, { code: item.status, t, detail: item.statusDetail }),
             editable && onToggle
-              ? h('button', {
-                type: 'button',
-                role: 'switch',
-                className: `ci-switch${item.enabled ? ' ci-switch-on' : ''}`,
-                'aria-checked': item.enabled === true,
-                'aria-label': `${item.name}：${switchTitle}`,
-                title: switchTitle,
+              ? h(Switch, {
+                checked: item.enabled === true,
                 disabled: busy,
+                title: switchTitle,
+                label: `${item.name}：${switchTitle}`,
                 onClick: toggle,
-              }, h('span', { className: 'ci-switch-thumb', 'aria-hidden': true }))
+              })
               : null)),
         editable && onView
           ? h('div', { className: 'ci-row-actions' },
@@ -1398,28 +1413,20 @@ window.__ModuleLoader__.load({
             ...servers.map(server => {
             const tools = inventory.find(item => item.name === server.name)?.tools || []
             const switchEl = server.valid
-              ? h('button', {
-                type: 'button',
-                role: 'switch',
-                className: `ci-switch${server.enabled ? ' ci-switch-on' : ''}`,
-                'aria-checked': server.enabled === true,
-                'aria-label': `${server.name}：${server.enabled ? t.disable : t.enable}`,
-                title: server.enabled ? t.disable : t.enable,
+              ? h(Switch, {
+                checked: server.enabled === true,
                 disabled: pending.has(`toggle:${server.name}`),
+                title: server.enabled ? t.disable : t.enable,
+                label: `${server.name}：${server.enabled ? t.disable : t.enable}`,
                 onClick: () => toggle(server),
-              }, h('span', { className: 'ci-switch-thumb', 'aria-hidden': true }))
+              })
               : null
             return h('li', { key: server.name, className: 'ci-item-card ci-project-row' },
               h('div', { className: 'ci-item-head' },
                 h('span', { className: 'ci-item-title', title: server.name }, server.name),
                 h('div', { className: 'ci-item-head-tools' }, h(Badge, { code: server.status.code, t }), switchEl)),
               sourceText ? h('span', { className: 'ci-item-source' }, sourceText) : null,
-              tools.length
-                ? h(ToolDisclosure, { tools, t })
-                : h('div', { className: 'ci-tool-disclosure ci-tool-placeholder', 'aria-hidden': true },
-                  h('span', { className: 'ci-collapse-btn' },
-                    h('span', { className: 'ci-caret' }, '▸'),
-                    `${t.expandTools} (0)`)),
+              h(ToolDisclosure, { tools, t }),
               h('div', { className: 'ci-row-footer' },
                 h('div', { className: 'ci-row-actions' },
                   !isGlobal && server.valid && !server.authorized
@@ -1440,7 +1447,7 @@ window.__ModuleLoader__.load({
                     onClick: () => remove(server),
                   }, t.delete)),
                 server.toolLoading === 'on-demand'
-                  ? h('span', { className: 'ci-demand-badge' }, t.loadingOnDemand)
+                  ? h('span', { className: 'ci-demand-badge', title: t.onDemand }, t.loadingOnDemand)
                   : null))
             }),
             ...extraItems.map(item => h(McpCard, { key: `inventory:${item.sourceKind}:${item.name}`, item, t })),
@@ -1507,11 +1514,10 @@ window.__ModuleLoader__.load({
 .ci-tab-panel{background:var(--dsw-alias-bg-layer-1);border:1px solid var(--dsw-alias-border-l1);border-radius:12px;padding:12px 14px;min-width:0}
 .ci-tab-panel.ci-custom-panel{background:transparent;border:0;padding:0}
 .ci-card-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;align-items:start}
-.ci-item-card{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;min-width:0;height:120px;overflow:hidden;padding:8px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
+.ci-item-card{box-sizing:border-box;display:flex;flex-direction:column;gap:3px;min-width:0;height:96px;overflow:hidden;padding:6px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
 .ci-item-card:has(.ci-tool-disclosure .ci-tools){position:relative;z-index:30;overflow:visible}
 .ci-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
 .ci-item-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:13px;font-weight:600;line-height:1.3;min-height:calc(1.3em * 2);min-width:0;flex:1;overflow-wrap:anywhere;word-break:break-word}
-.ci-item-detail{display:block;font-size:11px;color:var(--dsw-alias-label-secondary);line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .ci-item-source{display:block;font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-top:auto}
 .ci-demand-badge{flex:none;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;height:20px;padding:0 8px;border-radius:999px;background:#6b7280;color:#fff;font-size:11px;line-height:1;white-space:nowrap}
 .ci-item-head-tools{display:flex;align-items:center;gap:6px;flex:none}
@@ -1548,15 +1554,14 @@ window.__ModuleLoader__.load({
 .ci-project{margin-bottom:16px;padding:14px}
 .ci-custom-panel{min-width:0}
 .ci-project-grid{margin-top:10px;align-items:stretch}
-.ci-project-row{gap:6px}
-.ci-project-row .ci-item-title{display:block;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ci-project-grid .ci-item-card{height:120px;padding:8px 10px}
+.ci-project-row,.ci-agents-card{gap:6px}
+.ci-project-row .ci-item-title,.ci-agents-card .ci-item-title{display:block;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ci-project-row .ci-item-source{margin-top:0}
-.ci-agents-card{gap:6px}
-.ci-agents-card .ci-item-title{display:block;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ci-row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:2px}
+.ci-row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:0}
 .ci-row-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto}
 .ci-row-footer .ci-row-actions{flex:1 1 auto;min-width:0;margin-top:0}
-.ci-inherited-note{font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);align-self:center}
+.ci-inherited-note{font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);align-self:center;white-space:nowrap}
 .ci-dialog{box-sizing:border-box;width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 48px);margin:auto;padding:0;border:0;border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 24px 70px rgba(0,0,0,.28));overflow:hidden}
 .ci-dialog[open]{display:flex;flex-direction:column}
 .ci-dialog-fixed{height:min(664px,calc(100vh - 48px))}

@@ -6,6 +6,13 @@ import { BUILTIN_TOOLS } from './builtin-tools.js'
 import { publicToolName } from './project-manager.js'
 import { skillViewKind } from './skill-content.js'
 import {
+  MCP_PREFIX,
+  hostTools,
+  managedServers,
+  mapManagedStatus,
+  mcpToolNames,
+} from './mcp-shared.js'
+import {
   errorMessage,
   isInside,
   isRecord,
@@ -15,7 +22,6 @@ import {
   sha1,
 } from './util.js'
 
-const MCP_PREFIX = 'mcp__'
 // Runtime skills registered without a provider only expose the shared "runtime"
 // label. Keep a small owner map for skills whose plugin is otherwise unknowable
 // through the public registry API.
@@ -48,41 +54,6 @@ function mcpServerFromTool(name) {
   const rest = name.slice(MCP_PREFIX.length)
   const at = rest.indexOf('__')
   return at > 0 ? rest.slice(0, at) : undefined
-}
-
-function mcpToolNames(tools, server) {
-  return tools.filter(tool => tool.name.startsWith(`${MCP_PREFIX}${server}__`)).map(tool => tool.name).sort()
-}
-
-function mapManagedStatus(status) {
-  switch (status?.state) {
-    case 'connected': return 'connected'
-    case 'connecting': return 'connecting'
-    case 'disabled': return 'disabled'
-    case 'waiting-authorization': return 'pending-auth'
-    case 'disconnected': return 'disconnected'
-    case 'closed': return 'disconnected'
-    case 'failed':
-    case 'waiting-credentials':
-    default: return 'failed'
-  }
-}
-
-function managedServers(ctx) {
-  try {
-    const list = ctx.get('mcpManager')?.list?.()
-    return Array.isArray(list) ? list : []
-  } catch {
-    return []
-  }
-}
-
-function hostTools(ctx) {
-  try {
-    return [...(ctx.get('tools')?.getAll?.() ?? [])]
-  } catch {
-    return []
-  }
 }
 
 async function registeredTools(ctx) {

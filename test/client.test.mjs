@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const instrumented = source.replace(
   '    return plugin',
-  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api } }',
+  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api } }',
 )
 assert.notEqual(instrumented, source)
 
@@ -152,7 +152,7 @@ function loadTestExports() {
 }
 
 const {
-  Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api,
+  Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api,
 } = loadTestExports()
 const labels = new Proxy({}, { get: (_target, property) => String(property) })
 
@@ -325,7 +325,7 @@ test('Global MCP cards disable deletion only for inherited servers', () => {
     assert.ok(remove)
     assert.equal(Boolean(remove.props.disabled), false)
     assert.equal(find(custom.tree, node => node.props.className === 'ci-inherited-note'), undefined)
-    assert.ok(find(custom.tree, node => node.props.className === 'ci-tool-disclosure ci-tool-placeholder'))
+    assert.ok(find(custom.tree, node => node.type === ToolDisclosure && node.props.tools.length === 0))
   } finally {
     custom.unmount()
   }
@@ -904,7 +904,7 @@ test('project MCP toggle uses the enable-only endpoint with the snapshot revisio
       query: '',
     })
     try {
-      const toggle = find(view.tree, node => node.props.role === 'switch')
+      const toggle = find(view.tree, node => node.type === Switch)
       assert.ok(toggle)
       toggle.props.onClick()
       await flushAsync()
@@ -975,7 +975,7 @@ test('global MCP row cards toggle and delete with the row revision', async () =>
       query: '',
     })
     try {
-      const toggle = find(view.tree, node => node.props.role === 'switch')
+      const toggle = find(view.tree, node => node.type === Switch)
       assert.ok(toggle)
       toggle.props.onClick()
       await flushAsync()
@@ -1442,7 +1442,7 @@ test('authorized project MCP servers waiting for a session do not offer authoriz
   try {
     const authorize = find(view.tree, node => node.type === 'button' && node.children.includes('authorizeShort'))
     assert.equal(authorize, undefined)
-    assert.ok(find(view.tree, node => node.props.role === 'switch'))
+    assert.ok(find(view.tree, node => node.type === Switch))
   } finally {
     view.unmount()
   }
