@@ -259,6 +259,15 @@ window.__ModuleLoader__.load({
       return index >= 0 ? clean.slice(index + 1) : clean
     }
 
+    function sameProjectPath(projectPath, cwd) {
+      if (!projectPath || !cwd) return false
+      const normalize = value => {
+        const normalized = String(value).replace(/\\/g, '/').replace(/\/+$/, '')
+        return /^(?:[A-Za-z]:\/|\/\/)/.test(normalized) ? normalized.toLowerCase() : normalized
+      }
+      return normalize(projectPath) === normalize(cwd)
+    }
+
     function isPlainRecord(value) {
       return value !== null && typeof value === 'object' && !Array.isArray(value)
     }
@@ -609,7 +618,7 @@ window.__ModuleLoader__.load({
           mcpGroups.push({
             id: 'project', title: t.mcpProjectSub, count: projectMcpNames.size, custom: true,
             filterNames: [...projectMcpNames],
-            render: query => renderProject({ items: projectMcpItems, query }),
+            render: query => renderProject({ items: projectMcpItems, query, cwd: snapshot.cwd }),
           })
         }
         groups.push({
@@ -1291,7 +1300,7 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'ci-btn ci-btn-primary', disabled: busy || !selected, onClick: copy }, busy ? t.loading : t.copyConfirm)))
     }
 
-    function McpManagerCard({ scope = 'project', sessionId, data, t, refresh, inventory = [], query = '' }) {
+    function McpManagerCard({ scope = 'project', sessionId, cwd = '', data, t, refresh, inventory = [], query = '' }) {
       const [editor, setEditor] = useState(null)
       const [authName, setAuthName] = useState(null)
       const [copyOpen, setCopyOpen] = useState(false)
@@ -1308,6 +1317,7 @@ window.__ModuleLoader__.load({
       const deleteQuestion = isGlobal ? t.globalDeleteConfirm : t.deleteConfirm
       const projectPath = isGlobal ? '' : String(data?.projectRoot || '')
       const projectName = projectPath ? baseNameOf(projectPath) : ''
+      const showProjectPath = Boolean(projectPath) && !sameProjectPath(projectPath, cwd)
       const allServers = data?.servers || []
       const needle = query.trim().toLowerCase()
       const servers = needle ? allServers.filter(server => server.name.toLowerCase().includes(needle)) : allServers
@@ -1387,7 +1397,7 @@ window.__ModuleLoader__.load({
             h('h2', { id: sectionId }, title),
             projectPath
               ? h('p', { className: 'ci-note ci-project-context', title: projectPath },
-                `${t.currentProject}：`, h('strong', null, projectName), ` · ${projectPath}`)
+                `${t.currentProject}：`, h('strong', null, projectName), showProjectPath ? ` · ${projectPath}` : null)
               : null,
             h('p', { className: 'ci-note' }, subtitle)),
           h('div', { className: 'ci-card-head-actions' },
@@ -1712,8 +1722,8 @@ window.__ModuleLoader__.load({
               renderGlobalMcp: ({ items, query }) => h(McpManagerCard, {
                 scope: 'global', sessionId, data: data.globalMcp, t, refresh, inventory: items, query,
               }),
-              renderProject: ({ items, query }) => h(McpManagerCard, {
-                scope: 'project', sessionId, data: data.projectMcp, t, refresh, inventory: items, query,
+              renderProject: ({ items, query, cwd }) => h(McpManagerCard, {
+                scope: 'project', sessionId, cwd, data: data.projectMcp, t, refresh, inventory: items, query,
               }),
             })) : null))
     }

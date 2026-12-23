@@ -370,6 +370,39 @@ test('disabled MCP servers still count in MCP tabs and subtabs', () => {
   }
 })
 
+test('project MCP context hides the project path when it repeats the session cwd', () => {
+  const textOf = node => typeof node === 'string' ? node : (node?.children || []).map(textOf).join('')
+  const render = cwd => createRuntime(McpManagerCard, {
+    scope: 'project',
+    sessionId: 'session-1',
+    cwd,
+    data: { revision: 'r1', projectRoot: 'D:\\Projects\\capability-inventory', servers: [] },
+    t: labels,
+    refresh() {},
+    inventory: [],
+    query: '',
+  })
+
+  const same = render('d:/projects/capability-inventory/')
+  try {
+    const line = find(same.tree, node => String(node.props?.className || '').includes('ci-project-context'))
+    assert.ok(line)
+    assert.equal(textOf(line), 'currentProject：capability-inventory')
+    assert.equal(line.props.title, 'D:\\Projects\\capability-inventory')
+  } finally {
+    same.unmount()
+  }
+
+  const nested = render('D:\\Projects\\capability-inventory\\packages\\app')
+  try {
+    const line = find(nested.tree, node => String(node.props?.className || '').includes('ci-project-context'))
+    assert.ok(line)
+    assert.equal(textOf(line), 'currentProject：capability-inventory · D:\\Projects\\capability-inventory')
+  } finally {
+    nested.unmount()
+  }
+})
+
 test('ServerEditor saves non-object JSON from Advanced mode for server-side validation', async () => {
   const previousFetch = globalThis.fetch
   const requests = []
