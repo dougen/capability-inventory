@@ -664,7 +664,7 @@ test('ItemCard adds a view action only for cards that provide an onView handler'
   }
 })
 
-test('ItemCard renders a registered but not-injected skill as read-only off without changing its setting', async () => {
+test('ItemCard renders model skills read-only off when the session lacks the skill tool', async () => {
   const item = {
     name: 'runtime-skill',
     status: 'not-injected',
@@ -673,6 +673,8 @@ test('ItemCard renders a registered but not-injected skill as read-only off with
     source: 'DSH',
     enabled: true,
     toggleScope: 'global',
+    modelInvocable: true,
+    modelSurfaceAvailable: false,
   }
   const toggles = []
   const view = createRuntime(ItemCard, {
@@ -693,7 +695,25 @@ test('ItemCard renders a registered but not-injected skill as read-only off with
     view.unmount()
   }
 
-  const activeItem = { ...item, status: 'active' }
+  const disabledItem = { ...item, status: 'disabled', enabled: false }
+  const disabled = createRuntime(ItemCard, {
+    item: disabledItem,
+    t: labels,
+    onToggleSkill: (...args) => toggles.push(args),
+  })
+  try {
+    const control = find(disabled.tree, node => node.type === Switch)
+    assert.equal(control.props.checked, false)
+    assert.equal(control.props.disabled, true)
+    assert.equal(control.props.title, 'notInjectedSkill')
+    await control.props.onClick()
+    assert.deepEqual(toggles, [])
+    assert.equal(disabledItem.enabled, false)
+  } finally {
+    disabled.unmount()
+  }
+
+  const activeItem = { ...item, status: 'active', modelSurfaceAvailable: true }
   const active = createRuntime(ItemCard, {
     item: activeItem,
     t: labels,
@@ -710,6 +730,25 @@ test('ItemCard renders a registered but not-injected skill as read-only off with
     assert.equal(toggles[0][1], false)
   } finally {
     active.unmount()
+  }
+
+  const disabledActiveItem = { ...activeItem, status: 'disabled', enabled: false }
+  const disabledActive = createRuntime(ItemCard, {
+    item: disabledActiveItem,
+    t: labels,
+    onToggleSkill: (...args) => toggles.push(args),
+  })
+  try {
+    const control = find(disabledActive.tree, node => node.type === Switch)
+    assert.equal(control.props.checked, false)
+    assert.equal(control.props.disabled, false)
+    assert.equal(control.props.title, 'enableSkill')
+    await control.props.onClick()
+    assert.equal(toggles.length, 2)
+    assert.equal(toggles[1][0], disabledActiveItem)
+    assert.equal(toggles[1][1], true)
+  } finally {
+    disabledActive.unmount()
   }
 })
 

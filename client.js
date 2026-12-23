@@ -323,12 +323,13 @@ window.__ModuleLoader__.load({
         ? Boolean(onToggleTool)
         : Boolean(onToggleSkill && item.toggleScope && String(item.sourceKind).startsWith('skill-'))
       const lockedByGlobal = !isTool && item.toggleScope === 'project' && item.globallyDisabled === true
-      const notInjectedSkill = !isTool && toggleable && item.status === 'not-injected'
+      const sessionUnavailable = !isTool && toggleable
+        && item.modelInvocable !== false && item.modelSurfaceAvailable === false
       const switchTitle = isTool
         ? (item.enabled ? t.disableTool : t.enableTool)
-        : lockedByGlobal ? t.globallyDisabled : notInjectedSkill ? t.notInjectedSkill : (item.enabled ? t.disableSkill : t.enableSkill)
+        : lockedByGlobal ? t.globallyDisabled : sessionUnavailable ? t.notInjectedSkill : (item.enabled ? t.disableSkill : t.enableSkill)
       async function toggle() {
-        if (!toggleable || busy || lockedByGlobal || notInjectedSkill) return
+        if (!toggleable || busy || lockedByGlobal || sessionUnavailable) return
         setBusy(true)
         try {
           if (isTool) await onToggleTool(item, !item.enabled)
@@ -345,8 +346,8 @@ window.__ModuleLoader__.load({
         : null
       const switchEl = toggleable
         ? h(Switch, {
-          checked: notInjectedSkill ? false : item.enabled === true,
-          disabled: busy || lockedByGlobal || notInjectedSkill,
+          checked: sessionUnavailable ? false : item.enabled === true,
+          disabled: busy || lockedByGlobal || sessionUnavailable,
           title: switchTitle,
           label: `${item.name}：${switchTitle}`,
           onClick: toggle,

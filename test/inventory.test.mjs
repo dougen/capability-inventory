@@ -333,6 +333,8 @@ test('session inventory keeps enabled skills registered and marks them not-injec
     for (const item of chatSkills) {
       assert.equal(item.status, 'not-injected')
       assert.equal(item.enabled, true)
+      assert.equal(item.modelInvocable, true)
+      assert.equal(item.modelSurfaceAvailable, false)
     }
 
     agentTools = [{ name: 'skill' }]
@@ -342,6 +344,8 @@ test('session inventory keeps enabled skills registered and marks them not-injec
     for (const item of activeSkills) {
       assert.equal(item.status, 'active')
       assert.equal(item.enabled, true)
+      assert.equal(item.modelInvocable, true)
+      assert.equal(item.modelSurfaceAvailable, true)
     }
   } finally {
     await rm(root, { recursive: true, force: true })

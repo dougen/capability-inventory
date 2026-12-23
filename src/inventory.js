@@ -177,6 +177,8 @@ function skillsFromSnapshot(snapshot, {
       enabled: !disabled,
       globallyDisabled,
       toggleScope: project ? 'project' : 'global',
+      modelInvocable,
+      modelSurfaceAvailable: Boolean(modelSurfaceAvailable),
     }
     const origin = viewFor?.(skill)
     if (!viewStore || !origin) return item
