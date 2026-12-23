@@ -295,3 +295,55 @@ test('inventory reports collection failures and passes a timeout signal to skill
   assert.ok(session.errors.some(message => message.includes('系统提示读取失败') && message.includes('prompt unavailable')))
   assert.ok(observed[0].signal instanceof AbortSignal)
 })
+
+test('session inventory keeps enabled skills registered and marks them not-injected when the agent lacks the skill tool', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-skill-surface-'))
+  const agent = { session: { id: 'session-1', header: { cwd: root } } }
+  const skills = [
+    { name: 'runtime-skill', provider: 'runtime', source: 'runtime', invocation: { modelInvocable: true } },
+    {
+      name: 'file-skill',
+      path: path.join(root, '.agents', 'skills', 'file-skill', 'SKILL.md'),
+      provider: 'filesystem',
+      source: 'project-agents',
+      invocation: { modelInvocable: true },
+    },
+  ]
+  let agentTools = []
+  const ctx = {
+    get(name) {
+      if (name === 'tools') return { getAll: scope => scope === agent ? agentTools : [] }
+      if (name === 'agents') return { get: id => id === 'session-1' ? agent : undefined }
+      if (name === 'skills') return { snapshot: async () => ({ skills, complete: true }) }
+      if (name === 'sessions') {
+        return { get: id => id === 'session-1' ? { header: { cwd: root }, readEvents: async () => [] } : undefined }
+      }
+      if (name === 'systemPrompt') return { assemble: async () => ({ sections: [], contexts: [] }) }
+      return undefined
+    },
+  }
+  const manager = {
+    ensureProject: () => ({ file: { filePath: path.join(root, '.dsh', 'mcp.json') } }),
+    snapshot: async () => ({ servers: [] }),
+  }
+  try {
+    const chat = await buildSessionInventory(ctx, manager, 'session-1', null)
+    const chatSkills = chat.groups.find(group => group.id === 'skills').items
+    assert.deepEqual(chatSkills.map(item => item.name), ['file-skill', 'runtime-skill'])
+    for (const item of chatSkills) {
+      assert.equal(item.status, 'not-injected')
+      assert.equal(item.enabled, true)
+    }
+
+    agentTools = [{ name: 'skill' }]
+    const standard = await buildSessionInventory(ctx, manager, 'session-1', null)
+    const activeSkills = standard.groups.find(group => group.id === 'skills').items
+    assert.deepEqual(activeSkills.map(item => item.name), ['file-skill', 'runtime-skill'])
+    for (const item of activeSkills) {
+      assert.equal(item.status, 'active')
+      assert.equal(item.enabled, true)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})

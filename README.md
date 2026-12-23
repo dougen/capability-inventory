@@ -55,6 +55,8 @@ Replace `web` with your target profile name if it differs. Restart DSH Web after
 
 Open **Capability inventory** in the left sidebar for the global inventory. It lists DSH built-in tools, plugin tools, global skills, global MCP servers, user-level `AGENTS.md` files, and other system prompt content. Open the **Capability inventory** tab in a session for the session inventory. It follows that session's working directory, project root, and agent, and shows the tools, skills, MCP servers, instructions, and runtime reminders in effect.
 
+The session inventory keeps every registered skill on the list. When the current agent does not expose the `skill` tool, an enabled model-invocable skill is shown with a read-only off switch and **Not injected into this session**. This is a display state: the saved skill setting is unchanged, and a mode with the `skill` tool shows it as active again.
+
 Cards show only the name, status, and source. System prompt sections, dynamic contexts, runtime reminders, Skill prompts, and similar content are not loaded with the list. Click **View** to read them in a read-only dialog when needed.
 
 Skill cards also have **View**. A local file-backed Skill shows its complete `SKILL.md` as plain text, including frontmatter. A runtime or dynamically composed Skill shows the content supplied by its provider and is marked as dynamic. A Skill stored on another execution host is marked as remote and shows the provider's parsed body. Content is read once when the dialog opens; viewing never edits or enables the Skill.

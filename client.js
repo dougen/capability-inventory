@@ -37,7 +37,7 @@ window.__ModuleLoader__.load({
         copyConfirm: '复制到当前项目', copySourceList: '其他项目的 MCP', copyFromProject: '来自项目', copyNoSources: '其他项目还没有配置项目级 MCP。',
         copyConflict: '当前项目已存在同名 server', copyInvalid: '源项目配置无效',
         revoke: '撤销', enable: '启用', disable: '停用', cancel: '取消', save: '保存', back: '返回',
-        enableSkill: '开启 Skill', disableSkill: '关闭 Skill', globallyDisabled: '全局已停用', actionFailed: '操作失败',
+        enableSkill: '开启 Skill', disableSkill: '关闭 Skill', notInjectedSkill: '当前会话未注入，未启用', globallyDisabled: '全局已停用', actionFailed: '操作失败',
         skillSettingsError: 'Skill 配置读取失败',
         authTitle: '授权项目 MCP server', authBody: '授权后，这个配置会在当前项目内启动，并仅向属于该项目的会话提供工具。外部修改配置后需要重新授权。',
         authCommand: '启动命令', authArgs: '参数', authCwd: '工作目录', authUrl: '地址', authEnv: '环境变量键', authHeaders: '请求头键',
@@ -64,7 +64,7 @@ window.__ModuleLoader__.load({
         srcSystemPrompt: '系统提示 section',
         srcRuntimeContext: '动态 context', srcRuntimeSource: '运行时来源',
         status: {
-          registered: '已注册', active: '已生效', 'user-only': '仅用户可调用', 'not-injected': '未注入模型',
+          registered: '已注册', active: '已生效', 'user-only': '仅用户可调用', 'not-injected': '当前会话未注入',
           connected: '已连接', connecting: '连接中', disconnected: '已断开', failed: '失败', disabled: '已停用',
           'pending-auth': '待授权', invalid: '配置无效', 'file-error': '文件错误', overridden: '被项目覆盖',
           unknown: '状态未知',
@@ -104,7 +104,7 @@ window.__ModuleLoader__.load({
         copyConfirm: 'Copy to this project', copySourceList: 'MCP servers in other projects', copyFromProject: 'From project', copyNoSources: 'No other projects have project MCP servers configured.',
         copyConflict: 'This project already has a server with this name', copyInvalid: 'Invalid source project configuration',
         revoke: 'Undo', enable: 'Enable', disable: 'Disable', cancel: 'Cancel', save: 'Save', back: 'Back',
-        enableSkill: 'Enable skill', disableSkill: 'Disable skill', globallyDisabled: 'Disabled globally', actionFailed: 'Action failed',
+        enableSkill: 'Enable skill', disableSkill: 'Disable skill', notInjectedSkill: 'Not injected into this session; not enabled', globallyDisabled: 'Disabled globally', actionFailed: 'Action failed',
         skillSettingsError: 'Failed to read skill settings',
         authTitle: 'Authorize project MCP server', authBody: 'Once authorized, this configuration starts inside the current project and exposes tools only to sessions in that project. External config changes require authorization again.',
         authCommand: 'Command', authArgs: 'Arguments', authCwd: 'Working directory', authUrl: 'URL', authEnv: 'Environment keys', authHeaders: 'Header keys',
@@ -132,7 +132,7 @@ window.__ModuleLoader__.load({
         srcMcpProject: '.dsh/mcp.json',
         srcSystemPrompt: 'System prompt section', srcRuntimeContext: 'Dynamic context', srcRuntimeSource: 'Runtime source',
         status: {
-          registered: 'Registered', active: 'Active', 'user-only': 'User-invocable only', 'not-injected': 'Not injected into model',
+          registered: 'Registered', active: 'Active', 'user-only': 'User-invocable only', 'not-injected': 'Not injected into this session',
           connected: 'Connected', connecting: 'Connecting', disconnected: 'Disconnected', failed: 'Failed', disabled: 'Disabled',
           'pending-auth': 'Authorization required', invalid: 'Invalid configuration', 'file-error': 'File error',
           unknown: 'Status unknown',
@@ -323,11 +323,12 @@ window.__ModuleLoader__.load({
         ? Boolean(onToggleTool)
         : Boolean(onToggleSkill && item.toggleScope && String(item.sourceKind).startsWith('skill-'))
       const lockedByGlobal = !isTool && item.toggleScope === 'project' && item.globallyDisabled === true
+      const notInjectedSkill = !isTool && toggleable && item.status === 'not-injected'
       const switchTitle = isTool
         ? (item.enabled ? t.disableTool : t.enableTool)
-        : lockedByGlobal ? t.globallyDisabled : (item.enabled ? t.disableSkill : t.enableSkill)
+        : lockedByGlobal ? t.globallyDisabled : notInjectedSkill ? t.notInjectedSkill : (item.enabled ? t.disableSkill : t.enableSkill)
       async function toggle() {
-        if (!toggleable || busy || lockedByGlobal) return
+        if (!toggleable || busy || lockedByGlobal || notInjectedSkill) return
         setBusy(true)
         try {
           if (isTool) await onToggleTool(item, !item.enabled)
@@ -344,8 +345,8 @@ window.__ModuleLoader__.load({
         : null
       const switchEl = toggleable
         ? h(Switch, {
-          checked: item.enabled === true,
-          disabled: busy || lockedByGlobal,
+          checked: notInjectedSkill ? false : item.enabled === true,
+          disabled: busy || lockedByGlobal || notInjectedSkill,
           title: switchTitle,
           label: `${item.name}：${switchTitle}`,
           onClick: toggle,

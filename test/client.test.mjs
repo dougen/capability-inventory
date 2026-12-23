@@ -664,6 +664,55 @@ test('ItemCard adds a view action only for cards that provide an onView handler'
   }
 })
 
+test('ItemCard renders a registered but not-injected skill as read-only off without changing its setting', async () => {
+  const item = {
+    name: 'runtime-skill',
+    status: 'not-injected',
+    statusDetail: '',
+    sourceKind: 'skill-global',
+    source: 'DSH',
+    enabled: true,
+    toggleScope: 'global',
+  }
+  const toggles = []
+  const view = createRuntime(ItemCard, {
+    item,
+    t: labels,
+    onToggleSkill: (...args) => toggles.push(args),
+  })
+  try {
+    const control = find(view.tree, node => node.type === Switch)
+    assert.ok(control)
+    assert.equal(control.props.checked, false)
+    assert.equal(control.props.disabled, true)
+    assert.equal(control.props.title, 'notInjectedSkill')
+    await control.props.onClick()
+    assert.deepEqual(toggles, [])
+    assert.equal(item.enabled, true)
+  } finally {
+    view.unmount()
+  }
+
+  const activeItem = { ...item, status: 'active' }
+  const active = createRuntime(ItemCard, {
+    item: activeItem,
+    t: labels,
+    onToggleSkill: (...args) => toggles.push(args),
+  })
+  try {
+    const control = find(active.tree, node => node.type === Switch)
+    assert.equal(control.props.checked, true)
+    assert.equal(control.props.disabled, false)
+    assert.equal(control.props.title, 'disableSkill')
+    await control.props.onClick()
+    assert.equal(toggles.length, 1)
+    assert.equal(toggles[0][0], activeItem)
+    assert.equal(toggles[0][1], false)
+  } finally {
+    active.unmount()
+  }
+})
+
 test('SkillDialog shows raw file content read-only and loads it by opaque handle', async () => {
   const previousFetch = globalThis.fetch
   const requests = []
