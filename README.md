@@ -44,7 +44,7 @@ Replace `web` with your target profile name if it differs. Restart DSH Web after
 
 ## Requirements
 
-- **Plugin version**: 1.1.0.
+- **Plugin version**: 1.2.0.
 - **DSH version**: 0.3.0-rc.4. This release is built and verified against that version; earlier versions are not supported.
 - **Runtime**: the DSH Web interface. The plugin runs inside DSH and needs no separate service or database. It uses the Node.js runtime required by DSH (0.3.0-rc.4 requires Node.js 24.22.3 or later in the 24.x line, or 26.13.1 and later). Verified on Windows with Node.js 26.14.0.
 - **Project MCP**: local commands must be runnable on this machine, and HTTP addresses must be reachable from it.
