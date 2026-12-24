@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const instrumented = source.replace(
   '    return plugin',
-  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api } }',
+  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, ToolListDialog, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api } }',
 )
 assert.notEqual(instrumented, source)
 
@@ -152,7 +152,7 @@ function loadTestExports() {
 }
 
 const {
-  Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api,
+  Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, ToolListDialog, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api,
 } = loadTestExports()
 const labels = new Proxy({}, { get: (_target, property) => String(property) })
 
@@ -328,6 +328,51 @@ test('Global MCP cards disable deletion only for inherited servers', () => {
     assert.ok(find(custom.tree, node => node.type === ToolDisclosure && node.props.tools.length === 0))
   } finally {
     custom.unmount()
+  }
+})
+
+test('MCP manager cards keep operations together above the on-demand badge', () => {
+  const server = {
+    name: 'base',
+    enabled: true,
+    valid: true,
+    authorized: true,
+    status: { code: 'connected' },
+    toolLoading: 'on-demand',
+    inherited: false,
+    revision: 'r1',
+  }
+  const inventory = [{
+    name: 'base',
+    tools: [{ name: 'mcp__base__one', description: 'Does one thing.', status: 'visible' }],
+  }]
+  const view = createRuntime(McpManagerCard, {
+    scope: 'global',
+    data: { revision: 1, servers: [server] },
+    t: labels,
+    refresh() {},
+    inventory,
+    query: '',
+  })
+  try {
+    assert.equal(find(view.tree, node => node.props.className === 'ci-row-footer'), undefined)
+    const row = find(view.tree, node => node.type === 'li' && node.props.className === 'ci-item-card ci-project-row')
+    assert.ok(row)
+    const actions = find(row, node => node.props.className === 'ci-row-actions ci-row-actions-main')
+    assert.ok(actions)
+    const operations = actions.children.filter(node => node && (typeof node.type === 'function' || node.type === 'button'))
+    assert.equal(operations[0].type, ToolDisclosure)
+    assert.deepEqual(operations[0].props.tools, inventory[0].tools)
+    assert.deepEqual(operations.slice(1).map(node => node.children[0]), ['edit', 'delete'])
+    assert.equal(find(actions, node => String(node.props.className).includes('ci-demand-badge')), undefined)
+
+    const meta = find(row, node => node.props.className === 'ci-row-meta')
+    assert.ok(meta)
+    assert.ok(find(meta, node => node.props.className === 'ci-demand-badge' && node.children.includes('loadingOnDemand')))
+    assert.ok(row.children.indexOf(meta) > row.children.indexOf(actions))
+    assert.match(source, /\.ci-row-meta\{[^}]*justify-content:flex-end[^}]*margin-top:auto/)
+  } finally {
+    view.unmount()
   }
 })
 
@@ -548,6 +593,74 @@ test('Dialog closes on backdrop clicks unless closeOnBackdrop is false', () => {
     assert.equal(closed, 2)
   } finally {
     persistent.unmount()
+  }
+})
+
+test('MCP tool trigger opens a single-column dialog with full names and descriptions', () => {
+  const tools = [
+    {
+      name: 'mcp__alpha__a_very_long_tool_name_that_must_wrap_instead_of_being_truncated',
+      description: 'First line.\nSecond line continues with details.\nThird line is clamped visually.',
+    },
+    { name: 'mcp__alpha__no_description', description: '' },
+  ]
+  const view = createRuntime(ToolDisclosure, { tools, t: labels, serverName: 'alpha' })
+  try {
+    assert.equal(find(view.tree, node => node.type === ToolListDialog), undefined)
+    const trigger = find(view.tree, node => node.type === 'button')
+    assert.ok(trigger.children.includes('toolList (2)'))
+    assert.equal(trigger.props['aria-haspopup'], 'dialog')
+    assert.equal(trigger.props.disabled, false)
+
+    trigger.props.onClick()
+    const dialog = find(view.tree, node => node.type === ToolListDialog)
+    assert.ok(dialog)
+    assert.equal(dialog.props.serverName, 'alpha')
+    assert.deepEqual(dialog.props.tools, tools)
+
+    const rendered = createRuntime(ToolListDialog, dialog.props)
+    const dialogElement = rendered.tree
+    rendered.unmount()
+    assert.equal(dialogElement.type, Dialog)
+    assert.equal(dialogElement.props.title, 'alpha · toolList (2)')
+    assert.equal(dialogElement.props.className, 'ci-dialog-tools')
+
+    const list = dialogElement.children[0]
+    assert.equal(list.type, 'ul')
+    assert.equal(list.props.className, 'ci-tool-list')
+    const rows = list.children.flat()
+    assert.equal(rows.length, 2)
+    const [named, missing] = rows
+    assert.equal(named.type, 'li')
+    assert.equal(named.children[0].children[0], tools[0].name)
+    assert.equal(named.children[1].children[0], tools[0].description)
+    assert.equal(missing.children[0].children[0], tools[1].name)
+    assert.equal(missing.children[1].children[0], 'noDescription')
+    assert.match(missing.children[1].props.className, /ci-tool-desc-empty/)
+
+    dialog.props.onClose()
+    assert.equal(find(view.tree, node => node.type === ToolListDialog), undefined)
+  } finally {
+    view.unmount()
+  }
+
+  assert.match(source, /\.ci-tool-name\{[^}]*white-space:normal[^}]*overflow-wrap:anywhere/)
+  assert.match(source, /\.ci-tool-desc\{[^}]*-webkit-line-clamp:2[^}]*overflow:hidden/)
+  assert.match(source, /\.ci-tool-list\{[^}]*overflow-y:auto/)
+  assert.match(source, /\.ci-dialog-tools \.ci-dialog-body\{[^}]*overflow:hidden/)
+})
+
+test('MCP tool trigger stays disabled when a server has no tools', () => {
+  const view = createRuntime(ToolDisclosure, { tools: [], t: labels, serverName: 'idle' })
+  try {
+    const trigger = find(view.tree, node => node.type === 'button')
+    assert.ok(trigger.children.includes('toolList (0)'))
+    assert.equal(trigger.props.disabled, true)
+    assert.equal(trigger.props.title, 'noTools')
+    trigger.props.onClick()
+    assert.equal(find(view.tree, node => node.type === ToolListDialog), undefined)
+  } finally {
+    view.unmount()
   }
 })
 

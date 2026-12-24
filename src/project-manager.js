@@ -350,6 +350,7 @@ export class ProjectMcpManager {
       const record = project.connections.get(entry.name)
       const tools = record?.connection.tools?.map(tool => ({
         name: tool.name,
+        description: typeof tool.description === 'string' ? tool.description : '',
         // A discovered tool is exposed only while the project connection is connected.
         status: status.code === 'connected' ? 'visible' : 'unavailable',
       })) ?? []

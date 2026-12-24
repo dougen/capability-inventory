@@ -32,10 +32,17 @@ export function mapManagedStatus(status) {
   }
 }
 
-export function mcpToolNames(tools, serverName) {
+export function mcpTools(tools, serverName) {
   const prefix = `${MCP_PREFIX}${serverName}__`
   return tools
     .filter(tool => typeof tool?.name === 'string' && tool.name.startsWith(prefix))
-    .map(tool => tool.name)
-    .sort()
+    .map(tool => ({
+      name: tool.name,
+      description: typeof tool.description === 'string' ? tool.description : '',
+    }))
+    .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
+}
+
+export function mcpToolNames(tools, serverName) {
+  return mcpTools(tools, serverName).map(tool => tool.name)
 }

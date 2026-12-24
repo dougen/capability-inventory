@@ -32,7 +32,12 @@ test('global inventory aggregates host tools and excludes Agent-scoped project M
       if (name === 'tools') {
         return {
           getAll(scope) {
-            if (scope === undefined) return [{ name: 'scope-unscoped' }, { name: 'mcp__alpha__one' }]
+            if (scope === undefined) {
+              return [
+                { name: 'scope-unscoped' },
+                { name: 'mcp__alpha__one', description: 'Alpha tool.\nSecond line.' },
+              ]
+            }
             if (scope === agent) {
               return [
                 { name: 'scope-unscoped' },
@@ -75,7 +80,68 @@ test('global inventory aggregates host tools and excludes Agent-scoped project M
   assert.equal(acquireCalls, 2)
   assert.equal(disposed, 1)
   assert.deepEqual(items('mcp').map(server => server.name), ['alpha'])
-  assert.deepEqual(items('mcp')[0].tools, [{ name: 'mcp__alpha__one', status: 'visible' }])
+  assert.deepEqual(items('mcp')[0].tools, [{
+    name: 'mcp__alpha__one',
+    description: 'Alpha tool.\nSecond line.',
+    status: 'visible',
+  }])
+})
+
+test('global and session MCP snapshots preserve discovered tool descriptions', async () => {
+  const root = path.join(os.tmpdir(), 'capinv-mcp-descriptions')
+  const host = [{
+    name: 'mcp__alpha__one',
+    description: 'Global tool description.\nWith a second line.',
+  }]
+  const agent = {
+    session: { id: 'session-1', header: { cwd: root } },
+    ctx: { tools: {} },
+  }
+  const ctx = {
+    get(name) {
+      if (name === 'tools') return { getAll: scope => (scope ? host : host) }
+      if (name === 'agents') return { list: () => [agent], get: id => (id === 'session-1' ? agent : undefined) }
+      if (name === 'workingDirectory') return { get: () => root, host: () => undefined }
+      if (name === 'skills') return { async snapshot() { return { skills: [], complete: true } } }
+      if (name === 'systemPrompt') return { async assemble() { return { sections: [], contexts: [] } } }
+      if (name === 'mcpManager') return { list: () => [{ name: 'alpha', status: { state: 'connected' } }] }
+      return undefined
+    },
+  }
+  const global = await buildGlobalInventory(ctx, null)
+  const globalMcp = global.groups.find(group => group.id === 'mcp').items
+  assert.deepEqual(globalMcp.find(item => item.name === 'alpha').tools, [{
+    name: 'mcp__alpha__one',
+    description: 'Global tool description.\nWith a second line.',
+    status: 'visible',
+  }])
+
+  const manager = {
+    ensureProject: () => ({ file: { filePath: 'mcp.json' } }),
+    refreshProject: async () => {},
+    snapshot: async () => ({
+      servers: [{
+        name: 'beta',
+        enabled: true,
+        valid: true,
+        authorized: true,
+        status: { code: 'connected' },
+        toolLoading: 'on-demand',
+        tools: [{
+          name: 'echo',
+          description: 'Project tool description.',
+          status: 'visible',
+        }],
+      }],
+    }),
+  }
+  const session = await buildSessionInventory(ctx, manager, 'session-1', null)
+  const sessionMcp = session.groups.find(group => group.id === 'mcp').items
+  assert.deepEqual(sessionMcp.find(item => item.name === 'beta').tools, [{
+    name: 'echo',
+    description: 'Project tool description.',
+    status: 'unloaded',
+  }])
 })
 
 test('session inventory resolves custom DSH home paths without duplicate pending files', async () => {

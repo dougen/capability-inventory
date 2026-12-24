@@ -10,7 +10,7 @@ import {
   hostTools,
   managedServers,
   mapManagedStatus,
-  mcpToolNames,
+  mcpTools,
 } from './mcp-shared.js'
 import {
   errorMessage,
@@ -257,7 +257,7 @@ function globalMcpItems(ctx, allTools) {
       statusDetail: '',
       sourceKind: 'mcp-global',
       source: 'global MCP',
-      tools: mcpToolNames(allTools, server.name).map(name => ({ name, status: 'visible' })),
+      tools: mcpTools(allTools, server.name).map(tool => ({ ...tool, status: 'visible' })),
     })
   }
   for (const name of new Set(allTools.map(tool => mcpServerFromTool(tool.name)).filter(Boolean))) {
@@ -268,7 +268,7 @@ function globalMcpItems(ctx, allTools) {
       statusDetail: 'inferred',
       sourceKind: 'mcp-global',
       source: 'global MCP',
-      tools: mcpToolNames(allTools, name).map(n => ({ name: n, status: 'visible' })),
+      tools: mcpTools(allTools, name).map(tool => ({ ...tool, status: 'visible' })),
     })
   }
   return items.sort((a, b) => a.name.localeCompare(b.name))
@@ -598,6 +598,7 @@ export async function buildSessionInventory(ctx, manager, sessionId, skillAccess
 
   const mcp = []
   for (const server of managedServers(ctx)) {
+    const globalTools = mcpTools(host, server.name)
     if (projectNames.has(server.name)) {
       mcp.push({
         name: server.name,
@@ -605,51 +606,58 @@ export async function buildSessionInventory(ctx, manager, sessionId, skillAccess
         statusDetail: '',
         sourceKind: 'mcp-global',
         source: 'global MCP',
-        tools: mcpToolNames(host, server.name).map(name => ({ name, status: 'overridden' })),
+        tools: globalTools.map(tool => ({ ...tool, status: 'overridden' })),
       })
       continue
     }
-    const globalToolNames = mcpToolNames(host, server.name)
     mcp.push({
       name: server.name,
       status: mapManagedStatus(server.status),
       statusDetail: '',
       sourceKind: 'mcp-global',
       source: 'global MCP',
-      tools: globalToolNames.map(name => ({ name, status: actualNames.has(name) ? 'visible' : 'unavailable' })),
+      tools: globalTools.map(tool => ({
+        ...tool,
+        status: actualNames.has(tool.name) ? 'visible' : 'unavailable',
+      })),
     })
   }
   const globalSeen = new Set(mcp.map(item => item.name))
   for (const name of new Set(host.map(tool => mcpServerFromTool(tool.name)).filter(Boolean))) {
     if (globalSeen.has(name) || projectNames.has(name)) continue
     globalSeen.add(name)
-    const names = mcpToolNames(host, name)
     mcp.push({
       name,
       status: 'connected',
       statusDetail: 'inferred',
       sourceKind: 'mcp-global',
       source: 'global MCP',
-      tools: names.map(toolName => ({ name: toolName, status: actualNames.has(toolName) ? 'visible' : 'unavailable' })),
+      tools: mcpTools(host, name).map(tool => ({
+        ...tool,
+        status: actualNames.has(tool.name) ? 'visible' : 'unavailable',
+      })),
     })
   }
   for (const server of projectMcp.servers) {
-    const toolNames = server.tools.map(tool => tool.name)
     mcp.push({
       name: server.name,
       status: server.status.code,
       statusDetail: server.error || '',
       sourceKind: 'mcp-project',
       source: '.dsh/mcp.json',
-      tools: toolNames.map(rawName => {
+      tools: server.tools.map(tool => {
         // Project servers publish tools only to matching agents under the canonical public name.
-        const publicName = publicToolName(server.name, rawName)
+        const publicName = publicToolName(server.name, tool.name)
         let status = 'unavailable'
         if (server.status.code === 'connected') {
           if (actualNames.has(publicName)) status = 'visible'
           else if (server.toolLoading === 'on-demand') status = 'unloaded'
         }
-        return { name: rawName, status }
+        return {
+          name: tool.name,
+          description: typeof tool.description === 'string' ? tool.description : '',
+          status,
+        }
       }),
     })
   }

@@ -54,7 +54,7 @@ window.__ModuleLoader__.load({
         invalidValue: '无效值', emptyValue: '（空）',
         skillsGroup: 'Skills', mcpGroup: 'MCP', mcpGlobalSub: '全局', mcpProjectSub: '项目',
         agentsGroup: 'AGENTS.md', otherInjections: '其他注入', otherRuntimeGroup: '运行时提醒',
-        expandTools: '展开工具', collapseTools: '收起工具',
+        toolList: '工具列表', noDescription: '未提供工具说明',
         searchPlaceholder: '按名称查找…', clearSearch: '清除查找', noMatches: '没有匹配的名称',
         toolsCount: '项', serverTools: '工具', noTools: '未发现工具',
         global: '全局', session: '会话', cwd: '工作目录', projectRoot: '项目根', sourceLabel: '来源',
@@ -122,7 +122,7 @@ window.__ModuleLoader__.load({
         pluginGroup: 'Plugins', skillsGroup: 'Skills', mcpGroup: 'MCP',
         mcpGlobalSub: 'Global', mcpProjectSub: 'Project',
         agentsGroup: 'AGENTS.md', otherInjections: 'Other injections', otherRuntimeGroup: 'Runtime reminders',
-        expandTools: 'Show tools', collapseTools: 'Hide tools',
+        toolList: 'Tool list', noDescription: 'No description provided.',
         searchPlaceholder: 'Find by name…', clearSearch: 'Clear search', noMatches: 'No matching names',
         toolsCount: 'items', serverTools: 'Tools', noTools: 'No tools discovered',
         global: 'Global', session: 'Session', cwd: 'Working directory', projectRoot: 'Project root', sourceLabel: 'Source',
@@ -362,30 +362,37 @@ window.__ModuleLoader__.load({
       )
     }
 
-    function ToolDisclosure({ tools, t }) {
+    function ToolDisclosure({ tools, t, serverName }) {
       const [open, setOpen] = useState(false)
-      const placeholder = tools.length === 0
-      const caret = h('span', { className: `ci-caret${!placeholder && open ? ' ci-caret-open' : ''}`, 'aria-hidden': true }, '▸')
-      const label = placeholder
-        ? `${t.expandTools} (0)`
-        : `${open ? t.collapseTools : t.expandTools} (${tools.length})`
-      return h('div', {
-        className: `ci-tool-disclosure${placeholder ? ' ci-tool-placeholder' : ''}`,
-        'aria-hidden': placeholder || undefined,
+      const available = tools.length > 0
+      return h('div', { className: 'ci-tool-disclosure' },
+        h('button', {
+          type: 'button',
+          className: 'ci-btn ci-btn-small ci-tool-trigger',
+          disabled: !available,
+          title: available ? undefined : t.noTools,
+          'aria-haspopup': 'dialog',
+          'aria-label': `${serverName} · ${t.toolList} (${tools.length})`,
+          onClick: () => { if (available) setOpen(true) },
+        }, `${t.toolList} (${tools.length})`),
+        open ? h(ToolListDialog, { serverName, tools, t, onClose: () => setOpen(false) }) : null)
+    }
+
+    function ToolListDialog({ serverName, tools, t, onClose }) {
+      return h(Dialog, {
+        title: `${serverName} · ${t.toolList} (${tools.length})`,
+        className: 'ci-dialog-tools',
+        onClose,
       },
-        placeholder
-          ? h('span', { className: 'ci-collapse-btn' }, caret, label)
-          : h('button', {
-            type: 'button',
-            className: 'ci-collapse-btn',
-            'aria-expanded': open,
-            onClick: () => setOpen(value => !value),
-          }, caret, label),
-        !placeholder && open
-          ? h('ul', { className: 'ci-tools', tabIndex: 0, 'aria-label': `${t.serverTools} (${tools.length})` }, tools.map(tool =>
-            h('li', { key: tool.name, className: 'ci-tool' },
-              h('span', { className: 'ci-tool-name', title: tool.name }, tool.name))))
-          : null)
+      h('ul', { className: 'ci-tool-list', 'aria-label': `${t.serverTools} (${tools.length})` }, tools.map((tool, index) => {
+        const description = typeof tool.description === 'string' ? tool.description.trim() : ''
+        return h('li', { key: `${tool.name}-${index}`, className: 'ci-tool-row' },
+          h('div', { className: 'ci-tool-name' }, tool.name),
+          h('p', {
+            className: `ci-tool-desc${description ? '' : ' ci-tool-desc-empty'}`,
+            title: description || undefined,
+          }, description || t.noDescription))
+      })))
     }
 
     function McpCard({ item, t }) {
@@ -396,7 +403,7 @@ window.__ModuleLoader__.load({
           h('span', { className: 'ci-item-title', title: item.name }, item.name),
           h(Badge, { code: item.status, t, detail: item.statusDetail })),
         source ? h('span', { className: 'ci-item-source', title: source }, source) : null,
-        tools.length ? h(ToolDisclosure, { tools, t }) : null)
+        h(ToolDisclosure, { tools, t, serverName: item.name }))
     }
 
     function AgentsCard({ item, t, onToggle, onView }) {
@@ -1438,29 +1445,29 @@ window.__ModuleLoader__.load({
                 h('span', { className: 'ci-item-title', title: server.name }, server.name),
                 h('div', { className: 'ci-item-head-tools' }, h(Badge, { code: server.status.code, t }), switchEl)),
               sourceText ? h('span', { className: 'ci-item-source' }, sourceText) : null,
-              h(ToolDisclosure, { tools, t }),
-              h('div', { className: 'ci-row-footer' },
-                h('div', { className: 'ci-row-actions' },
-                  !isGlobal && server.valid && !server.authorized
-                    ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
-                    : null,
-                  h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: pending.has(`edit:${server.name}`), onClick: () => edit(server.name) }, t.edit),
-                  !isGlobal && server.authorized
-                    ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: pending.has(`revoke:${server.name}`), onClick: () => revoke(server.name) }, t.revoke)
-                    : null,
-                  isGlobal && server.inherited
-                    ? h('span', { className: 'ci-inherited-note', title: t.inheritedServerHint }, t.inheritedServer)
-                    : null,
-                  h('button', {
-                    type: 'button',
-                    className: 'ci-btn ci-btn-small ci-btn-danger',
-                    disabled: (isGlobal && server.inherited) || pending.has(`remove:${server.name}`),
-                    title: isGlobal && server.inherited ? t.inheritedServerHint : undefined,
-                    onClick: () => remove(server),
-                  }, t.delete)),
-                server.toolLoading === 'on-demand'
-                  ? h('span', { className: 'ci-demand-badge', title: t.onDemand }, t.loadingOnDemand)
-                  : null))
+              h('div', { className: 'ci-row-actions ci-row-actions-main' },
+                h(ToolDisclosure, { tools, t, serverName: server.name }),
+                !isGlobal && server.valid && !server.authorized
+                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => setAuthName(server.name) }, t.authorizeShort)
+                  : null,
+                h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: pending.has(`edit:${server.name}`), onClick: () => edit(server.name) }, t.edit),
+                !isGlobal && server.authorized
+                  ? h('button', { type: 'button', className: 'ci-btn ci-btn-small', disabled: pending.has(`revoke:${server.name}`), onClick: () => revoke(server.name) }, t.revoke)
+                  : null,
+                h('button', {
+                  type: 'button',
+                  className: 'ci-btn ci-btn-small ci-btn-danger',
+                  disabled: (isGlobal && server.inherited) || pending.has(`remove:${server.name}`),
+                  title: isGlobal && server.inherited ? t.inheritedServerHint : undefined,
+                  onClick: () => remove(server),
+                }, t.delete),
+                isGlobal && server.inherited
+                  ? h('span', { className: 'ci-inherited-note', title: t.inheritedServerHint }, t.inheritedServer)
+                  : null),
+              server.toolLoading === 'on-demand'
+                ? h('div', { className: 'ci-row-meta' },
+                  h('span', { className: 'ci-demand-badge', title: t.onDemand }, t.loadingOnDemand))
+                : null)
             }),
             ...extraItems.map(item => h(McpCard, { key: `inventory:${item.sourceKind}:${item.name}`, item, t })),
           ]),
@@ -1527,11 +1534,10 @@ window.__ModuleLoader__.load({
 .ci-tab-panel.ci-custom-panel{background:transparent;border:0;padding:0}
 .ci-card-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px;align-items:start}
 .ci-item-card{box-sizing:border-box;display:flex;flex-direction:column;gap:3px;min-width:0;height:96px;overflow:hidden;padding:6px 10px;border:1px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-2)}
-.ci-item-card:has(.ci-tool-disclosure .ci-tools){position:relative;z-index:30;overflow:visible}
 .ci-item-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;min-width:0}
 .ci-item-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;font-size:13px;font-weight:600;line-height:1.3;min-height:calc(1.3em * 2);min-width:0;flex:1;overflow-wrap:anywhere;word-break:break-word}
 .ci-item-source{display:block;font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;margin-top:auto}
-.ci-demand-badge{flex:none;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;height:20px;padding:0 8px;border-radius:999px;background:#6b7280;color:#fff;font-size:11px;line-height:1;white-space:nowrap}
+.ci-demand-badge{flex:none;display:inline-flex;align-items:center;justify-content:center;height:20px;padding:0 8px;border-radius:999px;background:#6b7280;color:#fff;font-size:11px;line-height:1;white-space:nowrap}
 .ci-item-head-tools{display:flex;align-items:center;gap:6px;flex:none}
 .ci-switch{box-sizing:border-box;position:relative;flex:none;width:32px;height:18px;padding:0;border:.5px solid var(--dsw-alias-border-l3);border-radius:999px;background:var(--dsw-alias-bg-layer-1);cursor:pointer;transition:background .12s,border-color .12s}
 .ci-switch:hover:not(:disabled){border-color:var(--dsw-alias-label-secondary)}
@@ -1541,13 +1547,8 @@ window.__ModuleLoader__.load({
 .ci-switch:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:2px}
 .ci-switch:disabled{opacity:.5;cursor:default}
 .ci-item-card .ci-badge{font-size:11px;padding:1px 7px;flex-shrink:0}
-.ci-tool-disclosure{position:relative;display:flex;flex-direction:column;align-items:flex-start;min-width:0;width:100%}
-.ci-tool-placeholder{visibility:hidden;pointer-events:none;user-select:none}
-.ci-collapse-btn{display:inline-flex;align-items:center;gap:5px;font:inherit;font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);background:transparent;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;padding:1px 6px;cursor:pointer}
-.ci-collapse-btn:hover{color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-border-l2)}
-.ci-collapse-btn:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}
-.ci-caret{display:inline-block;font-size:10px;line-height:1;transition:transform .12s ease}
-.ci-caret-open{transform:rotate(90deg)}
+.ci-tool-disclosure{display:inline-flex;min-width:0;max-width:100%}
+.ci-tool-trigger{max-width:100%}
 .ci-badge{display:inline-flex;align-items:center;gap:5px;font-size:12px;white-space:nowrap;padding:1px 8px;border-radius:999px;background:var(--dsw-alias-bg-layer-2)}
 .ci-dot{width:6px;height:6px;border-radius:50%;background:currentColor;flex-shrink:0}
 .ci-badge.ci-ok{color:var(--dsw-alias-state-success-primary)}.ci-badge.ci-warn{color:var(--dsw-alias-state-warn-primary)}.ci-badge.ci-error{color:var(--dsw-alias-state-error-primary)}.ci-badge.ci-neutral{color:var(--dsw-alias-state-idle-primary)}
@@ -1559,29 +1560,28 @@ window.__ModuleLoader__.load({
 .ci-details>summary .ci-item-head{padding-right:2px}
 .ci-details>summary .ci-item-title:before{content:'▸';display:inline-block;margin-right:5px;color:var(--dsw-alias-label-secondary);transition:transform .12s ease}
 .ci-details[open]>summary .ci-item-title:before{transform:rotate(90deg)}
-.ci-tools{position:absolute;top:calc(100% + 5px);left:0;z-index:40;box-sizing:border-box;width:100%;min-width:220px;list-style:none;margin:0;padding:8px;border:1px solid var(--dsw-alias-border-l2);border-radius:8px;background:var(--dsw-alias-bg-layer-2);box-shadow:0 8px 24px rgba(0,0,0,.18);max-height:240px;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;display:flex;flex-wrap:wrap;align-content:flex-start;gap:6px}
-.ci-tools:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:-2px;border-radius:4px}
-.ci-tool{min-width:0;max-width:100%;padding:3px 8px;border:1px solid var(--dsw-alias-border-l1);border-radius:6px;background:var(--dsw-alias-bg-layer-1);font-size:12px;line-height:1.4}
-.ci-tool-name{display:block;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 .ci-project{margin-bottom:16px;padding:14px}
 .ci-custom-panel{min-width:0}
 .ci-project-grid{margin-top:10px;align-items:stretch}
-.ci-project-grid .ci-item-card{height:120px;padding:8px 10px}
+.ci-project-grid .ci-item-card{height:auto;min-height:120px;padding:8px 10px}
 .ci-project-row,.ci-agents-card{gap:6px}
 .ci-project-row .ci-item-title,.ci-agents-card .ci-item-title{display:block;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .ci-project-row .ci-item-source{margin-top:0}
 .ci-row-actions{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-start;margin-top:0}
-.ci-row-footer{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:auto}
-.ci-row-footer .ci-row-actions{flex:1 1 auto;min-width:0;margin-top:0}
+.ci-row-actions-main{align-items:center;width:100%}
+.ci-row-meta{display:flex;align-items:center;justify-content:flex-end;min-height:20px;margin-top:auto}
 .ci-inherited-note{font-size:11px;line-height:1.25;color:var(--dsw-alias-label-secondary);align-self:center;white-space:nowrap}
 .ci-dialog{box-sizing:border-box;width:min(480px,calc(100vw - 32px));max-height:calc(100vh - 48px);margin:auto;padding:0;border:0;border-radius:var(--dsw-radius-panel,16px);background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary);box-shadow:var(--dsw-elevation-prominent,0 24px 70px rgba(0,0,0,.28));overflow:hidden}
 .ci-dialog[open]{display:flex;flex-direction:column}
 .ci-dialog-fixed{height:min(664px,calc(100vh - 48px))}
 .ci-dialog-agents{width:min(640px,calc(100vw - 32px),calc((100vh - 48px) * 4 / 3));height:min(480px,calc((100vw - 32px) * .75),calc(100vh - 48px));max-height:none}
+.ci-dialog-tools{width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px)}
 .ci-dialog::backdrop{background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.3));backdrop-filter:var(--dsw-mask-blur,blur(4px))}
 .ci-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;padding:18px 20px 8px 24px}
 .ci-dialog-head h2{font-size:16px;line-height:24px;margin:0;font-weight:500}
+.ci-dialog-tools .ci-dialog-head h2{min-width:0;overflow-wrap:anywhere}
 .ci-dialog-body{flex:1 1 auto;min-height:0;padding:4px 24px 20px;overflow-y:auto}
+.ci-dialog-tools .ci-dialog-body{display:flex;flex-direction:column;overflow:hidden;padding:4px 16px 20px 24px}
 .ci-dialog-fixed .ci-dialog-body{display:flex;flex-direction:column}
 .ci-dialog-fixed .ci-form{display:flex;flex-direction:column;flex:1 0 auto;min-height:0}
 .ci-dialog-fixed .ci-form>*{flex-shrink:0}
@@ -1589,6 +1589,13 @@ window.__ModuleLoader__.load({
 .ci-dialog-fixed .ci-form>.ci-dialog-actions{margin-top:auto;padding-top:16px}
 .ci-dialog-lead{font-size:13px;line-height:20px;color:var(--dsw-alias-label-secondary);margin:0 0 12px}
 .ci-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
+.ci-tool-list{flex:1 1 auto;min-height:0;list-style:none;margin:0;padding:0 8px 0 0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}
+.ci-tool-row{min-width:0;padding:12px 0;border-bottom:1px solid var(--dsw-alias-border-l1)}
+.ci-tool-row:first-child{padding-top:8px}
+.ci-tool-row:last-child{padding-bottom:0;border-bottom:0}
+.ci-tool-name{font-size:13px;font-weight:600;line-height:1.45;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
+.ci-tool-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.ci-tool-desc-empty{opacity:.8}
 .ci-copy-list-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px}
 .ci-copy-list{display:flex;flex-direction:column;gap:2px;max-height:264px;overflow-y:auto;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);scrollbar-gutter:stable}
 .ci-copy-row{display:flex;align-items:center;gap:8px;min-width:0;padding:7px 8px;border-radius:7px;cursor:pointer}

@@ -107,6 +107,11 @@ test('project MCP tools and instructions are scoped to matching agents and share
       const visibleA = a.registered.filter(entry => !entry.disposed).map(entry => entry.def.name).sort()
       assert.deepEqual(visibleA, ['mcp__fixture__echo_tool', 'mcp__fixture__env_tool'])
       assert.equal(b.registered.length, 0, 'project B must not receive project A tools')
+      const discovered = await manager.snapshot(projectA)
+      assert.deepEqual(discovered.servers[0].tools, [
+        { name: 'echo_tool', description: 'Echo text from the project fixture.', status: 'visible' },
+        { name: 'env_tool', description: 'Report the fixture environment marker.', status: 'visible' },
+      ])
       const activeARules = a.restrictions.filter(entry => !entry.disposed)
       assert.ok(activeARules.some(entry => entry.rule.deny?.includes('mcp__fixture__global_echo')),
         'matching agent must have overridden global MCP tools denied')
