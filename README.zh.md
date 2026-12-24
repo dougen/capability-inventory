@@ -44,7 +44,7 @@ dsh plugin --profile web add https://github.com/dougen/capability-inventory
 
 ## 运行要求
 
-- **插件版本**：1.3.0。
+- **插件版本**：1.4.0。
 - **DSH 版本**：0.3.0-rc.4。当前版本基于该版本开发和验证，更早版本不支持。
 - **运行环境**：DSH 的 Web 界面。插件随 DSH 运行，不需要单独启动服务或数据库，使用 DSH 所需的 Node.js（0.3.0-rc.4 要求 Node.js 24.22.3 及以上的 24.x，或 26.13.1 及以上）。当前验证环境为 Windows + Node.js 26.14.0。
 - **项目级 MCP**：使用本地命令时，本机要能运行对应程序；使用 HTTP 地址时，要能访问该地址。
