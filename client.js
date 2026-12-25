@@ -30,6 +30,14 @@ window.__ModuleLoader__.load({
         skillViewTitle: '查看 Skill', skillContentLabel: 'Skill 提示词内容', skillContentEmpty: '这个 Skill 没有可显示的正文内容。',
         skillViewUnavailable: '无法读取该 Skill 的内容，请刷新后重试。', skillDynamicBadge: '动态内容（由提供者返回）',
         skillRemoteBadge: '远端主机 Skill，仅显示提供者正文',
+        toolViewTitle: '查看工具', toolBasicInfo: '基本信息', toolNameLabel: '名称', toolCategoryLabel: '类别',
+        toolCategoryBuiltin: '系统内置', toolCategoryPlugin: '插件', toolSourceUnknown: '插件 · 具体来源未识别',
+        toolDescriptionLabel: '工具说明', toolParamsLabel: '参数', toolParamsEmpty: '此工具无需参数', toolParamsUnavailable: '无法读取参数定义',
+        toolRequired: '必填', toolOptional: '可选', toolNoParamDescription: '未提供参数说明',
+        toolEnumLabel: '枚举', toolEnumSeparator: '、', toolConstLabel: '常量', toolDefaultLabel: '默认值',
+        toolMinimumLabel: '最小值', toolMaximumLabel: '最大值', toolTypeUnknown: '未声明类型',
+        toolObjectSummary: count => `object · 含 ${count} 个字段`,
+        toolOneOfSummary: count => `oneOf · ${count} 个分支`,
         clearConfirmTitle: '确认清空 AGENTS.md', clearConfirm: '清空后保存将写入空文件。是否继续？', clearConfirmAction: '确认清空',
         enableAgent: '开启 AGENTS.md', disableAgent: '关闭 AGENTS.md',
         enableTool: '开启工具', disableTool: '关闭工具',
@@ -97,6 +105,14 @@ window.__ModuleLoader__.load({
         skillViewTitle: 'View skill', skillContentLabel: 'Skill prompt content', skillContentEmpty: 'This skill has no body content to display.',
         skillViewUnavailable: 'Unable to read this skill’s content. Refresh and try again.', skillDynamicBadge: 'Dynamic content (provider-supplied)',
         skillRemoteBadge: 'Remote-host skill, provider body only',
+        toolViewTitle: 'View tool', toolBasicInfo: 'Basic information', toolNameLabel: 'Name', toolCategoryLabel: 'Category',
+        toolCategoryBuiltin: 'Built-in', toolCategoryPlugin: 'Plugin', toolSourceUnknown: 'Plugin · specific source not identified',
+        toolDescriptionLabel: 'Description', toolParamsLabel: 'Parameters', toolParamsEmpty: 'No parameters required.', toolParamsUnavailable: 'Parameter definition unavailable.',
+        toolRequired: 'Required', toolOptional: 'Optional', toolNoParamDescription: 'No parameter description provided.',
+        toolEnumLabel: 'Enum', toolEnumSeparator: ', ', toolConstLabel: 'Const', toolDefaultLabel: 'Default',
+        toolMinimumLabel: 'Minimum', toolMaximumLabel: 'Maximum', toolTypeUnknown: 'type not declared',
+        toolObjectSummary: count => `object · ${count} ${count === 1 ? 'field' : 'fields'}`,
+        toolOneOfSummary: count => `oneOf · ${count} ${count === 1 ? 'branch' : 'branches'}`,
         clearConfirmTitle: 'Confirm clearing AGENTS.md', clearConfirm: 'The empty file is written after you save. Continue clearing?', clearConfirmAction: 'Clear',
         enableAgent: 'Enable AGENTS.md', disableAgent: 'Disable AGENTS.md',
         enableTool: 'Enable tool', disableTool: 'Disable tool',
@@ -342,7 +358,12 @@ window.__ModuleLoader__.load({
       const badge = h(Badge, { code: item.status, t, detail: item.statusDetail })
       const viewEl = onView
         ? h('div', { className: 'ci-row-actions' },
-          h('button', { type: 'button', className: 'ci-btn ci-btn-small', onClick: () => onView(item) }, t.view))
+          h('button', {
+            type: 'button',
+            className: 'ci-btn ci-btn-small',
+            'aria-label': `${t.view}：${item.name}`,
+            onClick: () => onView(item),
+          }, t.view))
         : null
       const switchEl = toggleable
         ? h(Switch, {
@@ -471,7 +492,7 @@ window.__ModuleLoader__.load({
           t,
           onToggleSkill,
           onToggleTool,
-          onView: kind === 'other' || kind === 'skills' ? onView : undefined,
+          onView: kind === 'other' || kind === 'skills' || kind === 'tools' ? onView : undefined,
         })))
     }
 
@@ -491,7 +512,7 @@ window.__ModuleLoader__.load({
       if (id) selectId(id)
     }
 
-    function GroupSwitch({ groups, t, scope, label, query = '', onToggleSkill, onToggleTool, onViewInjection, onViewSkill }) {
+    function GroupSwitch({ groups, t, scope, label, query = '', onToggleSkill, onToggleTool, onViewTool, onViewInjection, onViewSkill }) {
       const [active, setActive] = useState(null)
       const current = groups.find(group => group.id === active) || groups[0]
       if (!current) return null
@@ -513,7 +534,9 @@ window.__ModuleLoader__.load({
       }
       const visible = visibleFor(current)
       const hasSubHeader = multiple || Boolean(current.note)
-      const onView = current.kind === 'skills' ? onViewSkill : current.kind === 'other' ? onViewInjection : undefined
+      const onView = current.kind === 'skills' ? onViewSkill
+        : current.kind === 'other' ? onViewInjection
+          : current.kind === 'tools' ? onViewTool : undefined
       return h('div', { className: 'ci-subswitch' },
         hasSubHeader
           ? h('div', { className: 'ci-subtab-row' },
@@ -556,6 +579,7 @@ window.__ModuleLoader__.load({
       const [agentItem, setAgentItem] = useState(null)
       const [injectionItem, setInjectionItem] = useState(null)
       const [skillItem, setSkillItem] = useState(null)
+      const [toolItem, setToolItem] = useState(null)
       const toolsNote = snapshot.kind === 'global' ? t.toolsNote : undefined
       const otherBasePath = snapshot.kind === 'global'
         ? '/global'
@@ -563,6 +587,12 @@ window.__ModuleLoader__.load({
       const groups = []
       const builtin = items('tools-builtin')
       const plugin = items('tools-plugin')
+      const selectedTool = toolItem
+        ? [...builtin, ...plugin].find(item => item.name === toolItem.name && item.sourceKind === toolItem.sourceKind) || null
+        : null
+      useEffect(() => {
+        if (toolItem && !selectedTool) setToolItem(null)
+      }, [toolItem, selectedTool])
       if (byId.has('tools-builtin') || byId.has('tools-plugin')) {
         groups.push({
           id: 'tools', title: t.toolsGroup, count: builtin.length + plugin.length,
@@ -574,6 +604,7 @@ window.__ModuleLoader__.load({
             query,
             onToggleSkill: toggleSkill,
             onToggleTool: toggleTool,
+            onViewTool: setToolItem,
             groups: [
               { id: 'builtin', title: t.basicGroup, count: builtin.length, note: toolsNote, items: builtin, kind: 'tools' },
               { id: 'plugin', title: t.pluginGroup, count: plugin.length, note: toolsNote, items: plugin, kind: 'tools' },
@@ -775,6 +806,9 @@ window.__ModuleLoader__.load({
           : null,
         skillItem
           ? h(SkillDialog, { item: skillItem, t, onClose: () => setSkillItem(null) })
+          : null,
+        selectedTool
+          ? h(ToolDialog, { item: selectedTool, t, onClose: () => setToolItem(null) })
           : null)
     }
 
@@ -976,6 +1010,119 @@ window.__ModuleLoader__.load({
           }, content)
           : null,
         error ? h('p', { className: 'ci-error', role: 'alert' }, error) : null))
+    }
+
+    function toolTypeSummary(schema, t, nested = false) {
+      if (!isPlainRecord(schema)) return t.toolTypeUnknown
+      const types = typeof schema.type === 'string'
+        ? [schema.type]
+        : Array.isArray(schema.type) ? schema.type.filter(type => typeof type === 'string' && type) : []
+      const parts = types.map(type => {
+        if (type === 'array' && isPlainRecord(schema.items)) {
+          return `array<${toolTypeSummary(schema.items, t, true)}>`
+        }
+        if (type === 'object' && !nested && isPlainRecord(schema.properties)) {
+          return t.toolObjectSummary(Object.keys(schema.properties).length)
+        }
+        return type
+      })
+      if (Array.isArray(schema.oneOf) && schema.oneOf.length > 0) parts.push(t.toolOneOfSummary(schema.oneOf.length))
+      return parts.length ? parts.join(' · ') : t.toolTypeUnknown
+    }
+
+    function toolSchemaValue(value) {
+      const serialized = JSON.stringify(value)
+      return serialized === undefined ? String(value) : serialized
+    }
+
+    function toolParamConstraints(schema, t) {
+      const rows = []
+      if (Array.isArray(schema.enum) && schema.enum.length > 0) {
+        rows.push([t.toolEnumLabel, schema.enum.map(toolSchemaValue).join(t.toolEnumSeparator)])
+      }
+      if (Object.hasOwn(schema, 'const') && schema.const !== undefined) {
+        rows.push([t.toolConstLabel, toolSchemaValue(schema.const)])
+      }
+      if (Object.hasOwn(schema, 'default') && schema.default !== undefined) {
+        rows.push([t.toolDefaultLabel, toolSchemaValue(schema.default)])
+      }
+      if (typeof schema.minimum === 'number' && Number.isFinite(schema.minimum)) {
+        rows.push([t.toolMinimumLabel, toolSchemaValue(schema.minimum)])
+      }
+      if (typeof schema.maximum === 'number' && Number.isFinite(schema.maximum)) {
+        rows.push([t.toolMaximumLabel, toolSchemaValue(schema.maximum)])
+      }
+      return rows
+    }
+
+    function ToolDialog({ item, t, onClose }) {
+      const schema = isPlainRecord(item?.parameters) ? item.parameters : null
+      const properties = schema && isPlainRecord(schema.properties) ? schema.properties : {}
+      const entries = schema ? Object.entries(properties) : []
+      const required = new Set(schema && Array.isArray(schema.required)
+        ? schema.required.filter(name => typeof name === 'string')
+        : [])
+      const descriptionText = typeof item?.description === 'string' ? item.description.trim() : ''
+      const builtin = item?.sourceKind === 'builtin'
+      const category = builtin ? t.toolCategoryBuiltin : t.toolCategoryPlugin
+      const source = builtin ? t.toolCategoryBuiltin : (String(item?.source || '').trim() || t.toolSourceUnknown)
+      const metaRows = [
+        [t.toolNameLabel, h('span', { className: 'ci-tool-code' }, item?.name || '')],
+        [t.toolCategoryLabel, category],
+        [t.sourceLabel, source],
+        [t.statusLabel, h(Badge, { code: item?.status, t, detail: item?.statusDetail })],
+      ]
+      let parameterContent
+      if (!schema) {
+        parameterContent = h('p', { className: 'ci-tool-description ci-tool-detail-empty' }, t.toolParamsUnavailable)
+      } else if (entries.length === 0) {
+        parameterContent = h('p', { className: 'ci-tool-description ci-tool-detail-empty' }, t.toolParamsEmpty)
+      } else {
+        parameterContent = h('ul', { className: 'ci-tool-params', 'aria-label': t.toolParamsLabel },
+          entries.map(([name, rawSchema]) => {
+            const param = isPlainRecord(rawSchema) ? rawSchema : {}
+            const paramDescription = typeof param.description === 'string' ? param.description.trim() : ''
+            const constraints = toolParamConstraints(param, t)
+            const isRequired = required.has(name)
+            return h('li', { key: name, className: 'ci-tool-param' },
+              h('div', { className: 'ci-tool-param-head' },
+                h('code', { className: 'ci-tool-param-name' }, name),
+                h('span', { className: 'ci-tool-param-type' }, toolTypeSummary(param, t)),
+                h('span', {
+                  className: `ci-tool-param-req ci-tool-param-${isRequired ? 'required' : 'optional'}`,
+                }, isRequired ? t.toolRequired : t.toolOptional)),
+              h('p', {
+                className: `ci-tool-param-desc${paramDescription ? '' : ' ci-tool-detail-empty'}`,
+              }, paramDescription || t.toolNoParamDescription),
+              constraints.length > 0
+                ? h('dl', { className: 'ci-tool-constraints' }, constraints.map(([label, value]) =>
+                  h('div', { key: label, className: 'ci-tool-constraint' },
+                    h('dt', null, label),
+                    h('dd', null, h('code', { className: 'ci-tool-constraint-value' }, value)))))
+                : null)
+          }))
+      }
+      return h(Dialog, {
+        title: `${t.toolViewTitle}：${item?.name || ''}`,
+        onClose,
+        className: 'ci-dialog-tool',
+        closeOnBackdrop: false,
+      },
+      h('div', { className: 'ci-tool-detail' },
+        h('section', { className: 'ci-tool-detail-section' },
+          h('h3', null, t.toolBasicInfo),
+          h('dl', { className: 'ci-tool-meta' }, metaRows.map(([label, value]) =>
+            h('div', { key: label, className: 'ci-tool-meta-row' },
+              h('dt', null, label),
+              h('dd', null, value))))),
+        h('section', { className: 'ci-tool-detail-section' },
+          h('h3', null, t.toolDescriptionLabel),
+          descriptionText
+            ? h('p', { className: 'ci-tool-description' }, descriptionText)
+            : h('p', { className: 'ci-tool-description ci-tool-detail-empty' }, t.noDescription)),
+        h('section', { className: 'ci-tool-detail-section' },
+          h('h3', null, t.toolParamsLabel),
+          parameterContent)))
     }
 
     function AuthDialog({ sessionId, name, t, onClose, onDone }) {
@@ -1576,12 +1723,15 @@ window.__ModuleLoader__.load({
 .ci-dialog-fixed{height:min(664px,calc(100vh - 48px))}
 .ci-dialog-agents{width:min(640px,calc(100vw - 32px),calc((100vh - 48px) * 4 / 3));height:min(480px,calc((100vw - 32px) * .75),calc(100vh - 48px));max-height:none}
 .ci-dialog-tools{width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px)}
+.ci-dialog-tool{width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 48px);max-height:calc(100dvh - 48px)}
 .ci-dialog::backdrop{background:var(--dsw-alias-bg-mask-1,rgba(0,0,0,.3));backdrop-filter:var(--dsw-mask-blur,blur(4px))}
 .ci-dialog-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-shrink:0;padding:18px 20px 8px 24px}
 .ci-dialog-head h2{font-size:16px;line-height:24px;margin:0;font-weight:500}
 .ci-dialog-tools .ci-dialog-head h2{min-width:0;overflow-wrap:anywhere}
+.ci-dialog-tool .ci-dialog-head h2{min-width:0;overflow-wrap:anywhere}
 .ci-dialog-body{flex:1 1 auto;min-height:0;padding:4px 24px 20px;overflow-y:auto}
 .ci-dialog-tools .ci-dialog-body{display:flex;flex-direction:column;overflow:hidden;padding:4px 16px 20px 24px}
+.ci-dialog-tool .ci-dialog-body{overscroll-behavior:contain;scrollbar-gutter:stable}
 .ci-dialog-fixed .ci-dialog-body{display:flex;flex-direction:column}
 .ci-dialog-fixed .ci-form{display:flex;flex-direction:column;flex:1 0 auto;min-height:0}
 .ci-dialog-fixed .ci-form>*{flex-shrink:0}
@@ -1596,6 +1746,31 @@ window.__ModuleLoader__.load({
 .ci-tool-name{font-size:13px;font-weight:600;line-height:1.45;white-space:normal;overflow-wrap:anywhere;word-break:break-word}
 .ci-tool-desc{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;margin:4px 0 0;color:var(--dsw-alias-label-secondary);font-size:13px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
 .ci-tool-desc-empty{opacity:.8}
+.ci-tool-detail{display:flex;flex-direction:column;gap:18px;min-width:0}
+.ci-tool-detail-section{min-width:0}
+.ci-tool-detail-section h3{font-size:12px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-secondary);margin:0 0 7px}
+.ci-tool-meta{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0;font-size:13px;line-height:1.55}
+.ci-tool-meta-row{display:contents}
+.ci-tool-meta dt{color:var(--dsw-alias-label-secondary);white-space:nowrap}
+.ci-tool-meta dd{margin:0;min-width:0;overflow-wrap:anywhere}
+.ci-tool-code,.ci-tool-param-name,.ci-tool-param-type,.ci-tool-constraint-value{font-family:var(--dsw-font-mono,ui-monospace,SFMono-Regular,Consolas,monospace)}
+.ci-tool-code{font-size:12px;line-height:inherit;overflow-wrap:anywhere;word-break:break-word}
+.ci-tool-description{margin:0;font-size:13px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word;color:var(--dsw-alias-label-primary)}
+.ci-tool-detail-empty{color:var(--dsw-alias-label-secondary)}
+.ci-tool-params{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+.ci-tool-param{min-width:0;padding:9px 11px;border:.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:var(--dsw-alias-bg-layer-1)}
+.ci-tool-param-head{display:flex;align-items:center;flex-wrap:wrap;gap:4px 8px;min-width:0}
+.ci-tool-param-name{font-size:12px;line-height:1.5;font-weight:600;overflow-wrap:anywhere;word-break:break-word}
+.ci-tool-param-type{display:inline-flex;align-items:center;min-height:20px;box-sizing:border-box;padding:1px 7px;border:.5px solid var(--dsw-alias-border-l1);border-radius:999px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.ci-tool-param-req{flex:none;margin-left:auto;font-size:11px;line-height:1.4;white-space:nowrap}
+.ci-tool-param-required{color:var(--dsw-alias-state-warn-primary);font-weight:600}
+.ci-tool-param-optional{color:var(--dsw-alias-label-secondary)}
+.ci-tool-param-desc{margin:5px 0 0;font-size:12px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.ci-tool-constraints{display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 14px;margin:6px 0 0;padding:0;font-size:11px;line-height:1.5}
+.ci-tool-constraint{display:flex;align-items:baseline;gap:4px;min-width:0;max-width:100%}
+.ci-tool-constraint dt{flex:none;color:var(--dsw-alias-label-secondary)}
+.ci-tool-constraint dd{margin:0;min-width:0}
+.ci-tool-constraint-value{font-size:11px;color:var(--dsw-alias-label-primary);white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
 .ci-copy-list-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:0 0 6px}
 .ci-copy-list{display:flex;flex-direction:column;gap:2px;max-height:264px;overflow-y:auto;padding:4px;border:1px solid var(--dsw-alias-border-l1);border-radius:10px;background:var(--dsw-alias-bg-layer-1);scrollbar-gutter:stable}
 .ci-copy-row{display:flex;align-items:center;gap:8px;min-width:0;padding:7px 8px;border-radius:7px;cursor:pointer}

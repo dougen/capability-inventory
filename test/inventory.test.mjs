@@ -87,6 +87,80 @@ test('global inventory aggregates host tools and excludes Agent-scoped project M
   }])
 })
 
+test('global and session tool items preserve registered definitions and keep name-only entries bare', async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), 'capinv-tool-details-'))
+  const parameters = {
+    type: 'object',
+    required: ['path'],
+    properties: { path: { type: 'string', description: 'File path' } },
+  }
+  const timelineParameters = {
+    type: 'object',
+    properties: { action: { type: 'string', enum: ['start', 'select'] } },
+  }
+  const readTool = { name: 'read', description: 'Read a file.', parameters }
+  const timelineTool = { name: 'timeline_tree', description: 'Start a timeline.', parameters: timelineParameters }
+  const agent = { session: { id: 'session-1', header: { cwd: root } } }
+  const skillAccess = {
+    trustStore: { disabledTools: async () => ['timeline_tree', 'orphan_tool'] },
+    globalDisabled: async () => [],
+    rawSnapshot: async () => ({ skills: [], complete: true }),
+    projectSettings: async () => ({ disabled: [], error: '' }),
+  }
+  const ctx = {
+    get(name) {
+      if (name === 'tools') {
+        return {
+          getAll(scope) {
+            if (scope === undefined) return [readTool, timelineTool]
+            if (scope === agent) return [readTool]
+            return []
+          },
+        }
+      }
+      if (name === 'agents') return { list: () => [agent], get: id => (id === 'session-1' ? agent : undefined) }
+      if (name === 'sessions') {
+        return { get: id => (id === 'session-1' ? { header: { cwd: root }, readEvents: async () => [] } : undefined) }
+      }
+      if (name === 'systemPrompt') return { async assemble() { return { sections: [], contexts: [] } } }
+      return undefined
+    },
+  }
+  const manager = {
+    ensureProject: () => ({ file: { filePath: path.join(root, '.dsh', 'mcp.json') } }),
+    refreshProject: async () => {},
+    snapshot: async () => ({ servers: [] }),
+  }
+  try {
+    for (const snapshot of [
+      await buildGlobalInventory(ctx, skillAccess),
+      await buildSessionInventory(ctx, manager, 'session-1', skillAccess),
+    ]) {
+      const items = id => snapshot.groups.find(group => group.id === id).items
+      const read = items('tools-builtin').find(item => item.name === 'read')
+      assert.equal(read.status, snapshot.kind === 'global' ? 'registered' : 'active')
+      assert.equal(read.description, 'Read a file.')
+      assert.deepEqual(read.parameters, parameters)
+
+      const timeline = items('tools-plugin').find(item => item.name === 'timeline_tree')
+      assert.equal(timeline.status, 'disabled')
+      assert.equal(timeline.enabled, false)
+      assert.equal(timeline.source, '@deepseek-ai/dsh-timeline')
+      assert.equal(timeline.description, 'Start a timeline.')
+      assert.deepEqual(timeline.parameters, timelineParameters)
+
+      const orphan = items('tools-plugin').find(item => item.name === 'orphan_tool')
+      assert.equal(orphan.status, 'disabled')
+      assert.equal(orphan.sourceKind, 'plugin')
+      assert.equal(orphan.source, '')
+      assert.equal(Object.hasOwn(orphan, 'description'), false)
+      assert.equal(Object.hasOwn(orphan, 'parameters'), false)
+    }
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
+
 test('global and session MCP snapshots preserve discovered tool descriptions', async () => {
   const root = path.join(os.tmpdir(), 'capinv-mcp-descriptions')
   const host = [{

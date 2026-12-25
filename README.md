@@ -34,6 +34,10 @@ Replace `web` with your target profile name if it differs. Restart DSH Web after
 
 <img src="docs/screenshots/inventory.png" width="720" alt="Global capability inventory">
 
+**Tool details**: click **View** on a tool card to open read-only details with basic information, the full description, and top-level parameters.
+
+<img src="docs/screenshots/tool-detail.png" width="420" alt="Tool details">
+
 **Other injections**: read-only cards for system prompt sections and dynamic contexts, each with a **View** button.
 
 <img src="docs/screenshots/injections.png" width="720" alt="Other injections">
@@ -55,7 +59,7 @@ Replace `web` with your target profile name if it differs. Restart DSH Web after
 
 Open **Capability inventory** in the left sidebar for the global inventory; the **Capability inventory** tab in a session shows the session inventory scoped to its working directory, project root, and agent.
 
-Cards show the name, status, and source; prompts and injected content load on demand when you click **View**. The session inventory keeps every registered skill: when the current agent has no `skill` tool, model-invocable skills appear with a read-only off switch, and enabled ones are marked **Not injected into this session**. This only affects display and leaves saved settings unchanged.
+Cards show the name, status, and source. Click **View** on a tool card to read its full name, category and source, current status, description, and top-level parameters with their type, required state, and declared constraints; descriptions keep their original line breaks, and only top-level parameters are shown. Prompts and injected content load on demand when you click **View**. The session inventory keeps every registered skill: when the current agent has no `skill` tool, model-invocable skills appear with a read-only off switch, and enabled ones are marked **Not injected into this session**. This only affects display and leaves saved settings unchanged.
 
 ### Switches and MCP management
 

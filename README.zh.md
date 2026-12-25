@@ -34,6 +34,10 @@ dsh plugin --profile web add https://github.com/dougen/capability-inventory
 
 <img src="docs/screenshots/inventory.png" width="720" alt="全局能力清单">
 
+**工具详情**：点击工具卡片上的“查看”，以只读弹窗查看基本信息、完整说明和顶层参数。
+
+<img src="docs/screenshots/tool-detail.png" width="420" alt="工具详情">
+
 **其他注入**：以只读卡片展示系统提示段落和动态上下文，点击“查看”阅读内容。
 
 <img src="docs/screenshots/injections.png" width="720" alt="其他注入">
@@ -55,7 +59,7 @@ dsh plugin --profile web add https://github.com/dougen/capability-inventory
 
 左侧导航的“能力清单”打开全局清单；每个会话的“能力清单”标签显示跟随当前工作目录、项目根和 Agent 的会话清单。
 
-卡片展示名称、状态和来源，提示词及注入内容点击“查看”后按需读取。会话清单保留全部已注册的 Skill：当前 Agent 没有 `skill` 工具时，模型可调用的 Skill 显示为只读关闭，已启用的标记为“当前会话未注入”。这只影响展示，不改变保存的设置。
+卡片展示名称、状态和来源。点击工具卡片上的“查看”，可只读查看完整名称、类别与来源、当前状态、工具说明以及顶层参数的类型、必填情况和已有约束；说明保留原始换行，参数不展开嵌套字段。提示词及注入内容点击“查看”后按需读取。会话清单保留全部已注册的 Skill：当前 Agent 没有 `skill` 工具时，模型可调用的 Skill 显示为只读关闭，已启用的标记为“当前会话未注入”。这只影响展示，不改变保存的设置。
 
 ### 开关与 MCP 管理
 

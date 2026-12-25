@@ -110,12 +110,16 @@ function classifyTools(tools, status = 'registered') {
   const plugin = []
   for (const tool of tools) {
     if (tool.name.startsWith(MCP_PREFIX)) continue
+    const details = {}
+    if (typeof tool.description === 'string') details.description = tool.description
+    if (isRecord(tool.parameters)) details.parameters = tool.parameters
     const item = {
       name: tool.name,
       status,
       statusDetail: '',
       sourceKind: BUILTIN_TOOLS.has(tool.name) ? 'builtin' : 'plugin',
       source: toolSource(tool.name),
+      ...details,
     }
     if (BUILTIN_TOOLS.has(tool.name)) builtin.push(item)
     else plugin.push(item)

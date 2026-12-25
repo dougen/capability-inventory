@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 const source = await readFile(new URL('../client.js', import.meta.url), 'utf8')
 const instrumented = source.replace(
   '    return plugin',
-  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, ToolListDialog, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api } }',
+  '    return { plugin, testExports: { Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, ToolListDialog, ToolDialog, GroupSwitch, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api } }',
 )
 assert.notEqual(instrumented, source)
 
@@ -152,9 +152,16 @@ function loadTestExports() {
 }
 
 const {
-  Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, ToolListDialog, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api,
+  Dialog, KeyValueRows, ServerEditor, McpManagerCard, InventoryTabs, Switch, ToolDisclosure, ToolListDialog, ToolDialog, GroupSwitch, AgentsDialog, SkillDialog, ItemCard, AuthDialog, CopyDialog, CollectionErrors, useSnapshot, useLocale, api,
 } = loadTestExports()
-const labels = new Proxy({}, { get: (_target, property) => String(property) })
+const labels = new Proxy({}, {
+  get: (_target, property) => {
+    if (property === 'toolObjectSummary') return count => `toolObjectSummary:${count}`
+    if (property === 'toolOneOfSummary') return count => `toolOneOfSummary:${count}`
+    if (property === 'toolEnumSeparator') return ' / '
+    return String(property)
+  },
+})
 
 function deferred() {
   let resolve
@@ -184,6 +191,13 @@ function walk(node, out = []) {
 
 function find(node, predicate) {
   return walk(node).find(predicate)
+}
+
+function textContent(node) {
+  if (node === null || node === undefined || typeof node === 'boolean') return ''
+  if (typeof node !== 'object') return String(node)
+  if (Array.isArray(node)) return node.map(textContent).join('')
+  return (node.children || []).map(textContent).join('')
 }
 
 test('KeyValueRows keeps a newly added empty row until its key is entered', () => {
@@ -659,6 +673,309 @@ test('MCP tool trigger stays disabled when a server has no tools', () => {
     assert.equal(trigger.props.title, 'noTools')
     trigger.props.onClick()
     assert.equal(find(view.tree, node => node.type === ToolListDialog), undefined)
+  } finally {
+    view.unmount()
+  }
+})
+
+test('ToolDialog shows basic information, plain-text description, and top-level parameter constraints', () => {
+  const parameters = {
+    type: 'object',
+    required: ['query', 'tags'],
+    properties: {
+      query: { type: 'string', description: 'Search text', enum: ['alpha', 'beta'], default: 'alpha' },
+      tags: {
+        type: 'array',
+        description: 'Tags to apply',
+        items: {
+          type: 'object',
+          properties: { nested: { type: 'string', description: 'nested leak', enum: ['leak'] } },
+        },
+      },
+      filters: {
+        type: 'object',
+        description: 'Filters to apply',
+        properties: { a: { type: 'string' }, b: { type: 'number' }, c: { type: 'boolean' } },
+      },
+      choice: { oneOf: [{ type: 'string' }, { type: 'number' }], description: 'Either form' },
+      limit: { type: 'integer', description: 'Maximum results', default: 10, minimum: 1, maximum: 50 },
+      marker: { type: 'string', const: 'x', description: 'Fixed marker' },
+      noDesc: { type: 'boolean' },
+    },
+  }
+  const description = 'First line with `code` and <b>tags</b>.\nSecond line continues.'
+  const item = {
+    name: 'inspect',
+    status: 'registered',
+    statusDetail: '',
+    sourceKind: 'builtin',
+    source: 'DSH',
+    description: `  ${description}  `,
+    parameters,
+  }
+  const view = createRuntime(ToolDialog, { item, t: labels, onClose() {} })
+  try {
+    const dialog = find(view.tree, node => node.type === Dialog)
+    assert.ok(dialog)
+    assert.equal(dialog.props.title, 'toolViewTitle：inspect')
+    assert.equal(dialog.props.className, 'ci-dialog-tool')
+    assert.equal(dialog.props.closeOnBackdrop, false)
+    assert.equal(find(view.tree, node => ['button', 'input', 'textarea', 'select'].includes(node.type)), undefined)
+
+    const rows = walk(view.tree).filter(node => node.type === 'div' && node.props.className === 'ci-tool-meta-row')
+    assert.equal(rows.length, 4)
+    assert.deepEqual(rows.map(row => textContent(row.children[0])), ['toolNameLabel', 'toolCategoryLabel', 'sourceLabel', 'statusLabel'])
+    assert.equal(textContent(rows[0].children[1]), 'inspect')
+    assert.equal(textContent(rows[1].children[1]), 'toolCategoryBuiltin')
+    assert.equal(textContent(rows[2].children[1]), 'toolCategoryBuiltin')
+    const badge = find(rows[3], node => typeof node.type === 'function' && node.type.name === 'Badge')
+    assert.ok(badge)
+    assert.equal(badge.props.code, 'registered')
+    assert.equal(badge.props.detail, '')
+
+    const desc = find(view.tree, node => node.type === 'p' && node.props.className === 'ci-tool-description')
+    assert.ok(desc)
+    assert.equal(desc.children[0], description)
+    assert.equal(find(view.tree, node => node.type === 'code' && node.children.includes('code')), undefined)
+
+    const paramNodes = walk(view.tree).filter(node => node.type === 'li' && node.props.className === 'ci-tool-param')
+    assert.equal(paramNodes.length, 7)
+    const info = name => {
+      const node = paramNodes.find(item => textContent(find(item, child => child.props?.className === 'ci-tool-param-name')) === name)
+      assert.ok(node, `missing parameter ${name}`)
+      const reqNode = find(node, child => String(child.props?.className).includes('ci-tool-param-req'))
+      return {
+        type: textContent(find(node, child => child.props?.className === 'ci-tool-param-type')),
+        desc: textContent(find(node, child => String(child.props?.className).includes('ci-tool-param-desc'))),
+        req: textContent(reqNode),
+        reqClass: reqNode.props.className,
+        constraints: walk(node).filter(child => child.props?.className === 'ci-tool-constraint').map(child => ({
+          label: textContent(child.children[0]),
+          value: textContent(child.children[1]),
+        })),
+      }
+    }
+
+    const query = info('query')
+    assert.equal(query.type, 'string')
+    assert.equal(query.desc, 'Search text')
+    assert.equal(query.req, 'toolRequired')
+    assert.match(query.reqClass, /ci-tool-param-required/)
+    assert.deepEqual(query.constraints, [
+      { label: 'toolEnumLabel', value: '"alpha" / "beta"' },
+      { label: 'toolDefaultLabel', value: '"alpha"' },
+    ])
+    assert.equal(info('tags').type, 'array<object>')
+    assert.equal(info('tags').req, 'toolRequired')
+    assert.equal(info('tags').desc, 'Tags to apply')
+    assert.deepEqual(info('tags').constraints, [])
+    assert.equal(info('filters').type, 'toolObjectSummary:3')
+    assert.equal(info('filters').req, 'toolOptional')
+    assert.match(info('filters').reqClass, /ci-tool-param-optional/)
+    assert.equal(info('choice').type, 'toolOneOfSummary:2')
+    assert.equal(info('choice').desc, 'Either form')
+    assert.deepEqual(info('limit').constraints, [
+      { label: 'toolDefaultLabel', value: '10' },
+      { label: 'toolMinimumLabel', value: '1' },
+      { label: 'toolMaximumLabel', value: '50' },
+    ])
+    assert.deepEqual(info('marker').constraints, [{ label: 'toolConstLabel', value: '"x"' }])
+    assert.equal(info('noDesc').desc, 'toolNoParamDescription')
+    assert.equal(info('noDesc').type, 'boolean')
+    assert.doesNotMatch(textContent(view.tree), /nested leak|"leak"/)
+  } finally {
+    view.unmount()
+  }
+})
+
+test('ToolDialog explains missing definitions, empty parameters, and unknown plugin sources', () => {
+  const orphan = {
+    name: 'orphan_tool',
+    status: 'disabled',
+    statusDetail: '',
+    sourceKind: 'plugin',
+    source: '',
+    enabled: false,
+  }
+  const orphanView = createRuntime(ToolDialog, { item: orphan, t: labels, onClose() {} })
+  try {
+    const rows = walk(orphanView.tree).filter(node => node.props?.className === 'ci-tool-meta-row')
+    assert.equal(textContent(rows[2].children[1]), 'toolSourceUnknown')
+    assert.equal(textContent(rows[1].children[1]), 'toolCategoryPlugin')
+    const badge = find(rows[3], node => typeof node.type === 'function' && node.type.name === 'Badge')
+    assert.equal(badge.props.code, 'disabled')
+    const paragraphs = walk(orphanView.tree).filter(node => node.type === 'p').map(node => ({
+      text: textContent(node),
+      className: node.props.className,
+    }))
+    assert.ok(paragraphs.some(item => item.text === 'noDescription' && item.className.includes('ci-tool-detail-empty')))
+    assert.ok(paragraphs.some(item => item.text === 'toolParamsUnavailable' && item.className.includes('ci-tool-detail-empty')))
+    assert.equal(find(orphanView.tree, node => node.type === 'li' && node.props.className === 'ci-tool-param'), undefined)
+  } finally {
+    orphanView.unmount()
+  }
+
+  const plugin = {
+    name: 'timeline_tree',
+    status: 'disabled',
+    statusDetail: '',
+    sourceKind: 'plugin',
+    source: '@deepseek-ai/dsh-timeline',
+    enabled: false,
+    description: '  \n ',
+    parameters: { type: 'object', properties: {} },
+  }
+  const pluginView = createRuntime(ToolDialog, { item: plugin, t: labels, onClose() {} })
+  try {
+    const rows = walk(pluginView.tree).filter(node => node.props?.className === 'ci-tool-meta-row')
+    assert.equal(textContent(rows[1].children[1]), 'toolCategoryPlugin')
+    assert.equal(textContent(rows[2].children[1]), '@deepseek-ai/dsh-timeline')
+    const paragraphs = walk(pluginView.tree).filter(node => node.type === 'p').map(node => textContent(node))
+    assert.ok(paragraphs.includes('noDescription'))
+    assert.ok(paragraphs.includes('toolParamsEmpty'))
+    assert.equal(find(pluginView.tree, node => node.type === 'ul' && node.props.className === 'ci-tool-params'), undefined)
+  } finally {
+    pluginView.unmount()
+  }
+})
+
+test('tool subcategory cards receive the view handler', () => {
+  const item = {
+    name: 'read',
+    status: 'registered',
+    statusDetail: '',
+    sourceKind: 'builtin',
+    source: 'DSH',
+    description: 'Read a file.',
+    parameters: { type: 'object', properties: {} },
+  }
+  const viewed = []
+  const view = createRuntime(GroupSwitch, {
+    scope: 'tools',
+    label: 'toolsGroup',
+    t: labels,
+    query: '',
+    onViewTool: value => viewed.push(value),
+    groups: [{ id: 'builtin', title: 'basicGroup', count: 1, items: [item], kind: 'tools' }],
+  })
+  try {
+    const card = find(view.tree, node => node.type === ItemCard)
+    assert.ok(card)
+    assert.equal(typeof card.props.onView, 'function')
+    const rendered = createRuntime(ItemCard, card.props)
+    try {
+      const button = find(rendered.tree, node => node.type === 'button' && node.children.includes('view'))
+      assert.ok(button)
+      assert.equal(button.props['aria-label'], 'view：read')
+      button.props.onClick()
+      assert.deepEqual(viewed, [item])
+    } finally {
+      rendered.unmount()
+    }
+  } finally {
+    view.unmount()
+  }
+})
+
+test('tool cards across both tool subtabs open, refresh, and close removed tool details', () => {
+  const builtin = {
+    name: 'read',
+    status: 'registered',
+    statusDetail: '',
+    sourceKind: 'builtin',
+    source: 'DSH',
+    description: 'Read a file.',
+    parameters: { type: 'object', properties: {} },
+  }
+  const plugin = {
+    name: 'timeline_tree',
+    status: 'disabled',
+    statusDetail: '',
+    sourceKind: 'plugin',
+    source: '@deepseek-ai/dsh-timeline',
+    enabled: false,
+    description: 'Start a timeline.',
+    parameters: { type: 'object', properties: {} },
+  }
+  const orphan = {
+    name: 'orphan_tool',
+    status: 'disabled',
+    statusDetail: '',
+    sourceKind: 'plugin',
+    source: '',
+    enabled: false,
+  }
+  const snapshot = {
+    kind: 'global',
+    groups: [
+      { id: 'tools-builtin', items: [builtin] },
+      { id: 'tools-plugin', items: [plugin, orphan] },
+    ],
+  }
+  const props = { snapshot, t: labels, onToggleTool() {}, onToggleSkill() {}, onRefresh() {} }
+  const view = createRuntime(InventoryTabs, props)
+  try {
+    const groupSwitch = find(view.tree, node => typeof node.type === 'function'
+      && node.type.name === 'GroupSwitch' && node.props.scope === 'tools')
+    assert.ok(groupSwitch)
+    assert.equal(typeof groupSwitch.props.onViewTool, 'function')
+    assert.deepEqual(groupSwitch.props.groups.map(group => [group.id, group.kind, group.items.length]), [
+      ['builtin', 'tools', 1],
+      ['plugin', 'tools', 2],
+    ])
+
+    for (const item of [builtin, plugin, orphan]) {
+      groupSwitch.props.onViewTool(item)
+      const dialog = find(view.tree, node => node.type === ToolDialog)
+      assert.ok(dialog)
+      assert.equal(dialog.props.item, item)
+      dialog.props.onClose()
+      assert.equal(find(view.tree, node => node.type === ToolDialog), undefined)
+    }
+
+    groupSwitch.props.onViewTool(plugin)
+    const updated = { ...plugin, status: 'registered', description: 'Updated timeline description.' }
+    view.rerender({
+      ...props,
+      snapshot: {
+        ...snapshot,
+        groups: [
+          { id: 'tools-builtin', items: [builtin] },
+          { id: 'tools-plugin', items: [updated, orphan] },
+        ],
+      },
+    })
+    const refreshed = find(view.tree, node => node.type === ToolDialog)
+    assert.ok(refreshed)
+    assert.equal(refreshed.props.item.status, 'registered')
+    assert.equal(refreshed.props.item.description, 'Updated timeline description.')
+    refreshed.props.onClose()
+    assert.equal(find(view.tree, node => node.type === ToolDialog), undefined)
+
+    groupSwitch.props.onViewTool(updated)
+    assert.ok(find(view.tree, node => node.type === ToolDialog))
+    view.rerender({
+      ...props,
+      snapshot: {
+        ...snapshot,
+        groups: [
+          { id: 'tools-builtin', items: [builtin] },
+          { id: 'tools-plugin', items: [orphan] },
+        ],
+      },
+    })
+    assert.equal(find(view.tree, node => node.type === ToolDialog), undefined)
+    view.rerender({
+      ...props,
+      snapshot: {
+        ...snapshot,
+        groups: [
+          { id: 'tools-builtin', items: [builtin] },
+          { id: 'tools-plugin', items: [updated, orphan] },
+        ],
+      },
+    })
+    assert.equal(find(view.tree, node => node.type === ToolDialog), undefined)
   } finally {
     view.unmount()
   }
